@@ -55,6 +55,7 @@ function App() {
   const [stake, setStake] = useState<number>(0);
   const [balance, setBalance] = useState<number>(500);
   const [page, setPage] = useState("home");
+  const [selectedSport, setSelectedSport] = useState("All");
 
   const [myBets, setMyBets] = useState<
     {
@@ -177,48 +178,62 @@ function App() {
             <h2>Sports</h2>
 
             <div className="sports-buttons">
-              <button>🏀 NBA</button>
-              <button>🏈 NFL</button>
-              <button>⚾ MLB</button>
-              <button>⚽ Soccer</button>
+              <button onClick={() => setSelectedSport("NBA")}>🏀 NBA</button>
+
+              <button onClick={() => setSelectedSport("NFL")}>🏈 NFL</button>
+
+              <button onClick={() => setSelectedSport("MLB")}>⚾ MLB</button>
+
+              <button onClick={() => setSelectedSport("Soccer")}>
+                ⚽ Soccer
+              </button>
+
+              <button onClick={() => setSelectedSport("All")}>
+                All Sports
+              </button>
             </div>
 
             <h2>Today's Games</h2>
 
             <div className="games">
-              {games.map((game) => (
-                <div className="game-card" key={game.id}>
-                  <span className="league">{game.league}</span>
+              {games
+                .filter(
+                  (game) =>
+                    selectedSport === "All" || game.league === selectedSport,
+                )
+                .map((game) => (
+                  <div className="game-card" key={game.id}>
+                    <span className="league">{game.league}</span>
 
-                  <h3>
-                    {game.awayTeam} vs. {game.homeTeam}
-                  </h3>
+                    <h3>
+                      {game.awayTeam} vs. {game.homeTeam}
+                    </h3>
 
-                  <div className="odds">
-                    <button
-                      onClick={() => addBet(game.awayTeam, game.awayOdds)}
-                    >
-                      <span>{game.awayTeam}</span>
+                    <div className="odds">
+                      <button
+                        onClick={() => addBet(game.awayTeam, game.awayOdds)}
+                      >
+                        <span>{game.awayTeam}</span>
 
-                      <strong>
-                        {game.awayOdds > 0 ? "+" : ""}
-                        {game.awayOdds}
-                      </strong>
-                    </button>
+                        <strong>
+                          {game.awayOdds > 0 ? "+" : ""}
+                          {game.awayOdds}
+                        </strong>
+                      </button>
 
-                    <button
-                      onClick={() => addBet(game.homeTeam, game.homeOdds)}
-                    >
-                      <span>{game.homeTeam}</span>
+                      <button
+                        onClick={() => addBet(game.homeTeam, game.homeOdds)}
+                      >
+                        <span>{game.homeTeam}</span>
 
-                      <strong>
-                        {game.homeOdds > 0 ? "+" : ""}
-                        {game.homeOdds}
-                      </strong>
-                    </button>
+                        <strong>
+                          {game.homeOdds > 0 ? "+" : ""}
+                          {game.homeOdds}
+                        </strong>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
             </div>
           </section>
 
