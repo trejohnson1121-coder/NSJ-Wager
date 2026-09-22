@@ -1,0 +1,277 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: Arial, sans-serif;
+  background: #f4f4f4;
+}
+
+.app {
+  min-height: 100vh;
+}
+
+/* Navigation */
+
+.navbar {
+  background: #111;
+  color: white;
+  padding: 20px 40px;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.navbar h1 {
+  font-size: 28px;
+}
+
+.navbar nav {
+  display: flex;
+  gap: 10px;
+}
+
+.navbar button {
+  background: transparent;
+  color: white;
+  border: none;
+  padding: 10px 15px;
+  cursor: pointer;
+}
+
+.balance {
+  font-weight: bold;
+}
+
+/* Main */
+
+.main-content {
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  gap: 25px;
+
+  padding: 30px;
+
+  max-width: 1400px;
+  margin: auto;
+}
+
+/* Sports */
+
+.sports-section h2 {
+  margin-bottom: 15px;
+}
+
+.sports-buttons {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 30px;
+}
+
+.sports-buttons button {
+  padding: 12px 20px;
+
+  border: none;
+  border-radius: 8px;
+
+  background: white;
+
+  cursor: pointer;
+}
+
+/* Games */
+
+.games {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.game-card {
+  background: white;
+
+  padding: 20px;
+
+  border-radius: 12px;
+
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.league {
+  font-size: 13px;
+  color: #777;
+}
+
+.game-card h3 {
+  margin: 10px 0 20px;
+}
+
+.odds {
+  display: flex;
+  gap: 10px;
+}
+
+.odds button {
+  flex: 1;
+
+  padding: 15px;
+
+  background: #eee;
+
+  border: none;
+
+  border-radius: 8px;
+
+  cursor: pointer;
+
+  display: flex;
+  justify-content: space-between;
+}
+
+.odds button:hover {
+  background: #ddd;
+}
+
+/* Bet Slip */
+
+.bet-slip {
+  background: white;
+
+  padding: 20px;
+
+  border-radius: 12px;
+
+  height: fit-content;
+
+  position: sticky;
+  top: 20px;
+}
+
+.bet-slip h2 {
+  margin-bottom: 15px;
+}
+
+.bet {
+  display: flex;
+
+  justify-content: space-between;
+
+  padding: 12px;
+
+  background: #f4f4f4;
+
+  margin-bottom: 10px;
+
+  border-radius: 8px;
+}
+
+.bet button {
+  border: none;
+
+  background: transparent;
+
+  cursor: pointer;
+
+  font-size: 18px;
+}
+
+.bet-slip input {
+  width: 100%;
+
+  padding: 12px;
+
+  margin: 15px 0;
+
+  border: 1px solid #ccc;
+
+  border-radius: 6px;
+}
+
+.place-bet {
+  width: 100%;
+
+  padding: 14px;
+
+  border: none;
+
+  border-radius: 8px;
+
+  background: #111;
+
+  color: white;
+
+  cursor: pointer;
+
+  font-weight: bold;
+}
+
+/* Mobile */
+
+@media (max-width: 800px) {
+
+  .main-content {
+    grid-template-columns: 1fr;
+  }
+
+  .navbar {
+    flex-direction: column;
+    gap: 15px;
+  }
+
+  .odds {
+    flex-direction: column;
+  }
+}
+/* Home Page */
+
+.home-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 40px;
+}
+
+.home-page h2 {
+  font-size: 32px;
+  margin-bottom: 10px;
+}
+
+.home-page > p {
+  margin-bottom: 30px;
+  color: #666;
+}
+
+.home-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+.home-card {
+  background: white;
+  padding: 25px;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.home-card h3 {
+  margin-bottom: 10px;
+}
+
+.home-card p {
+  color: #666;
+  margin-bottom: 20px;
+}
+
+.home-card button {
+  padding: 10px 15px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.home-card strong {
+  font-size: 24px;
+}
