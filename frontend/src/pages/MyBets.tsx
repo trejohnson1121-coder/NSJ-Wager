@@ -1,63 +1,77 @@
-export type PlacedBet = {
-  id: number;
-  label: string;
-  legs: number;
-  odds: number;
-  stake: number;
-  payout: number;
-  status: "Pending" | "Won" | "Lost";
-};
+import type { Bet } from "../api";
+import { decimalToAmerican, formatAmerican } from "../odds";
 
 type MyBetsProps = {
-  myBets: PlacedBet[];
+  bets: Bet[];
+  onSettle: (betId: number, status: "won" | "lost") => void;
 };
 
-function formatOdds(odds: number) {
-  const rounded = Math.round(odds);
-  return `${rounded > 0 ? "+" : ""}${rounded}`;
-}
-
-function MyBets({ myBets }: MyBetsProps) {
+function MyBets({ bets, onSettle }: MyBetsProps) {
   return (
     <main className="my-bets">
       <h2>My Bets</h2>
 
-      {myBets.length === 0 ? (
+      {bets.length === 0 ? (
         <div className="no-games">
           <h3>No bets yet</h3>
           <p>Head to Sports to build your first bet slip.</p>
         </div>
       ) : (
         <div className="bet-history">
-          {[...myBets].reverse().map((bet) => (
-            <div className="bet-card" key={bet.id}>
-              <div className="bet-card-header">
-                <span className="bet-type">
-                  {bet.legs > 1 ? `${bet.legs}-Leg Parlay` : "Single"}
-                </span>
-                <span className={`bet-status status-${bet.status.toLowerCase()}`}>
-                  {bet.status}
-                </span>
-              </div>
+          {[...bets].reverse().map((bet) => {
+            // Parlays are saved as one bet with picks joined by " + ".
+            const legs = bet.pick.split(" + ").length;
 
-              <h3>{bet.label}</h3>
+            return (
+              <div className="bet-card" key={bet.id}>
+                <div className="bet-card-header">
+                  <span className="bet-type">
+                    {legs > 1 ? `${legs}-Leg Parlay` : "Single"} · {bet.sport}
+                  </span>
+                  <span className={`bet-status status-${bet.status}`}>
+                    {bet.status}
+                  </span>
+                </div>
 
-              <div className="bet-card-stats">
-                <div>
-                  <span>Odds</span>
-                  <strong>{formatOdds(bet.odds)}</strong>
+                <h3>{bet.pick}</h3>
+                <p className="bet-game">{bet.game}</p>
+
+                <div className="bet-card-stats">
+                  <div>
+                    <span>Odds</span>
+                    <strong>{formatAmerican(decimalToAmerican(bet.odds))}</strong>
+                  </div>
+                  <div>
+                    <span>Stake</span>
+                    <strong>${bet.amount.toFixed(2)}</strong>
+                  </div>
+                  <div>
+                    <span>{bet.status === "pending" ? "To Win" : "Paid"}</span>
+                    <strong>
+                      $
+                      {bet.status === "lost"
+                        ? "0.00"
+                        : (bet.amount * bet.odds).toFixed(2)}
+                    </strong>
+                  </div>
                 </div>
-                <div>
-                  <span>Stake</span>
-                  <strong>${bet.stake.toFixed(2)}</strong>
-                </div>
-                <div>
-                  <span>To Win</span>
-                  <strong>${bet.payout.toFixed(2)}</strong>
-                </div>
+
+                {/* There are no real game results yet, so these let you
+                    test what happens when a bet wins or loses. */}
+                {bet.status === "pending" && (
+                  <div className="settle-buttons">
+                    <span>Demo:</span>
+                    <button onClick={() => onSettle(bet.id, "won")}>
+                      Mark Won
+                    </button>
+                    <button onClick={() => onSettle(bet.id, "lost")}>
+                      Mark Lost
+                    </button>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </main>

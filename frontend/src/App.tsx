@@ -1,6 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
-import MyBets, { type PlacedBet } from "./pages/MyBets";
+import { api, type Bet, type User } from "./api";
+import {
+  combineDecimalOdds,
+  decimalToAmerican,
+  formatAmerican,
+} from "./odds";
+import MyBets from "./pages/MyBets";
 
 type Game = {
   id: number;
@@ -27,8 +33,10 @@ type PlayerProp = {
 type Selection = {
   id: string; // unique pick, e.g. "game-1-away"
   marketId: string; // the game or prop it belongs to, e.g. "game-1"
-  label: string;
-  odds: number;
+  label: string; // what was picked, e.g. "Boston Celtics"
+  game: string; // e.g. "Boston Celtics vs. Los Angeles Lakers"
+  sport: string; // e.g. "NBA"
+  odds: number; // American odds, e.g. -140
 };
 
 const games: Game[] = [
@@ -125,31 +133,28 @@ const playerProps: PlayerProp[] = [
   },
 ];
 
-function calculatePayout(odds: number, stake: number) {
-  if (odds > 0) {
-    return stake + (stake * odds) / 100;
+// There's no login yet, so the app acts as one of the test users from
+// backend/database.py: 1 = Joseph, 2 = Shamar, 3 = Navian.
+const CURRENT_USER_ID = 1;
+
+const BACKEND_DOWN_MESSAGE =
+  "Can't reach the backend. Start it in another terminal: cd backend && source venv/bin/activate && uvicorn main:app --reload --port 8000";
+
+type Account =
+  | { user: User; bets: Bet[]; error: null }
+  | { user: null; bets: null; error: string };
+
+// Fetches the current user's balance and bets from the backend.
+async function loadAccount(): Promise<Account> {
+  try {
+    const [user, bets] = await Promise.all([
+      api.getUser(CURRENT_USER_ID),
+      api.getBets(CURRENT_USER_ID),
+    ]);
+    return { user, bets, error: null };
+  } catch {
+    return { user: null, bets: null, error: BACKEND_DOWN_MESSAGE };
   }
-
-  return stake + (stake * 100) / Math.abs(odds);
-}
-
-function formatOdds(odds: number) {
-  const rounded = Math.round(odds);
-  return `${rounded > 0 ? "+" : ""}${rounded}`;
-}
-
-function calculateParlayOdds(bets: Selection[]) {
-  let decimalOdds = 1;
-
-  bets.forEach((bet) => {
-    if (bet.odds > 0) {
-      decimalOdds *= 1 + bet.odds / 100;
-    } else {
-      decimalOdds *= 1 + 100 / Math.abs(bet.odds);
-    }
-  });
-
-  return (decimalOdds - 1) * 100;
 }
 
 function App() {
@@ -157,7 +162,11 @@ function App() {
 
   const [stake, setStake] = useState<string>("");
 
-  const [balance, setBalance] = useState<number>(500);
+  // These come from the backend. null = still loading.
+  const [user, setUser] = useState<User | null>(null);
+  const [myBets, setMyBets] = useState<Bet[]>([]);
+  const [backendError, setBackendError] = useState<string | null>(null);
+  const [placing, setPlacing] = useState(false);
 
   const [page, setPage] = useState("home");
 
@@ -167,7 +176,41 @@ function App() {
     "sports",
   );
 
-  const [myBets, setMyBets] = useState<PlacedBet[]>([]);
+  const balance = user?.balance ?? null;
+  const balanceText = balance === null ? "—" : `$${balance.toFixed(2)}`;
+
+  // Puts freshly loaded backend data into state.
+  const applyAccount = (account: Account) => {
+    if (account.error !== null) {
+      setBackendError(account.error);
+      return;
+    }
+    setUser(account.user);
+    setMyBets(account.bets);
+    setBackendError(null);
+  };
+
+  // Reloads balance and bets (used after placing or settling a bet).
+  const refresh = async () => applyAccount(await loadAccount());
+
+  // Load once when the app opens.
+  useEffect(() => {
+    let cancelled = false;
+
+    loadAccount().then((account) => {
+      if (cancelled) return;
+      if (account.error !== null) {
+        setBackendError(account.error);
+        return;
+      }
+      setUser(account.user);
+      setMyBets(account.bets);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Adds a pick to the slip. Only one pick per game/prop is allowed:
   // clicking the same pick again removes it, and clicking the other side
@@ -200,54 +243,68 @@ function App() {
     setStake("");
   };
 
-  const parlayOdds =
-    selectedBets.length > 0 ? calculateParlayOdds(selectedBets) : 0;
-
+  // Decimal odds for the whole slip (a single pick is just its own odds).
+  const decimalOdds = combineDecimalOdds(selectedBets.map((bet) => bet.odds));
+  const isParlay = selectedBets.length > 1;
+  const stakeAmount = Number(stake);
   const payout =
-    selectedBets.length > 0
-      ? calculatePayout(parlayOdds, Number(stake))
-      : 0;
+    selectedBets.length > 0 && stakeAmount > 0 ? stakeAmount * decimalOdds : 0;
 
-  const placeBet = () => {
+  const placeBet = async () => {
     if (selectedBets.length === 0) {
       alert("Please select a bet.");
       return;
     }
 
-    if (Number(stake) <= 0 || isNaN(Number(stake))) {
+    if (stakeAmount <= 0 || isNaN(stakeAmount)) {
       alert("Please enter a valid stake.");
       return;
     }
 
-    if (Number(stake) > balance) {
+    if (balance !== null && stakeAmount > balance) {
       alert("You do not have enough simulated money.");
       return;
     }
 
-    setBalance(balance - Number(stake));
+    setPlacing(true);
 
-    const betNames = selectedBets.map((bet) => bet.label).join(" + ");
-    const isParlay = selectedBets.length > 1;
+    try {
+      await api.placeBet({
+        user_id: CURRENT_USER_ID,
+        game: selectedBets.map((bet) => bet.game).join(" | "),
+        sport: isParlay
+          ? [...new Set(selectedBets.map((bet) => bet.sport))].join(", ")
+          : selectedBets[0].sport,
+        pick: selectedBets.map((bet) => bet.label).join(" + "),
+        amount: stakeAmount,
+        odds: Number(decimalOdds.toFixed(4)), // backend wants decimal odds
+      });
 
-    setMyBets([
-      ...myBets,
-      {
-        id: Date.now(),
-        label: betNames,
-        legs: selectedBets.length,
-        odds: isParlay ? parlayOdds : selectedBets[0].odds,
-        stake: Number(stake),
-        payout: payout,
-        status: "Pending",
-      },
-    ]);
+      alert(
+        `${isParlay ? "Parlay" : "Bet"} placed! Potential payout: $${payout.toFixed(2)}`,
+      );
 
-    alert(
-      `${isParlay ? "Parlay" : "Bet"} placed! Potential payout: $${payout.toFixed(2)}`,
-    );
+      setSelectedBets([]);
+      setStake("");
+      await refresh();
+    } catch (err) {
+      alert(
+        `Bet failed: ${err instanceof Error ? err.message : "unknown error"}`,
+      );
+    } finally {
+      setPlacing(false);
+    }
+  };
 
-    setSelectedBets([]);
-    setStake("");
+  const settleBet = async (betId: number, status: "won" | "lost") => {
+    try {
+      await api.settleBet(betId, status);
+      await refresh();
+    } catch (err) {
+      alert(
+        `Couldn't settle bet: ${err instanceof Error ? err.message : "unknown error"}`,
+      );
+    }
   };
 
   return (
@@ -286,8 +343,10 @@ function App() {
           </button>
         </nav>
 
-        <div className="balance">Balance: ${balance.toFixed(2)}</div>
+        <div className="balance">Balance: {balanceText}</div>
       </header>
+
+      {backendError && <div className="backend-error">{backendError}</div>}
 
       {/* Home Page */}
       {page === "home" && (
@@ -320,7 +379,7 @@ function App() {
             <div className="home-card">
               <h3>Balance</h3>
 
-              <strong>${balance.toFixed(2)}</strong>
+              <strong>{balanceText}</strong>
             </div>
           </div>
         </main>
@@ -393,13 +452,15 @@ function App() {
                                 id: `game-${game.id}-away`,
                                 marketId: `game-${game.id}`,
                                 label: game.awayTeam,
+                                game: `${game.awayTeam} vs. ${game.homeTeam}`,
+                                sport: game.league,
                                 odds: game.awayOdds,
                               })
                             }
                           >
                             <span>{game.awayTeam}</span>
 
-                            <strong>{formatOdds(game.awayOdds)}</strong>
+                            <strong>{formatAmerican(game.awayOdds)}</strong>
                           </button>
 
                           <button
@@ -413,13 +474,15 @@ function App() {
                                 id: `game-${game.id}-home`,
                                 marketId: `game-${game.id}`,
                                 label: game.homeTeam,
+                                game: `${game.awayTeam} vs. ${game.homeTeam}`,
+                                sport: game.league,
                                 odds: game.homeOdds,
                               })
                             }
                           >
                             <span>{game.homeTeam}</span>
 
-                            <strong>{formatOdds(game.homeOdds)}</strong>
+                            <strong>{formatAmerican(game.homeOdds)}</strong>
                           </button>
                         </div>
                       </div>
@@ -469,13 +532,15 @@ function App() {
                             id: `prop-${prop.id}-over`,
                             marketId: `prop-${prop.id}`,
                             label: `${prop.player} Over ${prop.line} ${prop.stat}`,
+                            game: `${prop.player} ${prop.stat}`,
+                            sport: prop.league,
                             odds: prop.overOdds,
                           })
                         }
                       >
                         <span>Over {prop.line}</span>
 
-                        <strong>{formatOdds(prop.overOdds)}</strong>
+                        <strong>{formatAmerican(prop.overOdds)}</strong>
                       </button>
 
                       <button
@@ -489,13 +554,15 @@ function App() {
                             id: `prop-${prop.id}-under`,
                             marketId: `prop-${prop.id}`,
                             label: `${prop.player} Under ${prop.line} ${prop.stat}`,
+                            game: `${prop.player} ${prop.stat}`,
+                            sport: prop.league,
                             odds: prop.underOdds,
                           })
                         }
                       >
                         <span>Under {prop.line}</span>
 
-                        <strong>{formatOdds(prop.underOdds)}</strong>
+                        <strong>{formatAmerican(prop.underOdds)}</strong>
                       </button>
                     </div>
                   </div>
@@ -523,7 +590,7 @@ function App() {
                   <div className="bet" key={bet.id}>
                     <div>
                       <strong>{bet.label}</strong>
-                      <p>Odds: {formatOdds(bet.odds)}</p>
+                      <p>Odds: {formatAmerican(bet.odds)}</p>
                     </div>
 
                     <button
@@ -538,11 +605,7 @@ function App() {
                 <p>
                   {selectedBets.length > 1 ? "Parlay Odds" : "Odds"}:{" "}
                   <strong>
-                    {formatOdds(
-                      selectedBets.length > 1
-                        ? parlayOdds
-                        : selectedBets[0].odds,
-                    )}
+                    {formatAmerican(decimalToAmerican(decimalOdds))}
                   </strong>
                 </p>
 
@@ -564,9 +627,9 @@ function App() {
                 <button
                   className="place-bet"
                   onClick={placeBet}
-                  disabled={selectedBets.length === 0}
+                  disabled={placing || backendError !== null}
                 >
-                  Place Simulated Bet
+                  {placing ? "Placing..." : "Place Simulated Bet"}
                 </button>
 
                 <button className="clear-bets" onClick={clearBets}>
@@ -579,7 +642,7 @@ function App() {
       )}
 
       {/* My Bets */}
-      {page === "my-bets" && <MyBets myBets={myBets} />}
+      {page === "my-bets" && <MyBets bets={myBets} onSettle={settleBet} />}
 
       {/* Profile */}
       {page === "profile" && (
@@ -591,7 +654,7 @@ function App() {
           <div className="home-card">
             <h3>Account Balance</h3>
 
-            <strong>${balance.toFixed(2)}</strong>
+            <strong>{balanceText}</strong>
 
             <p>This application uses simulated money for educational purposes.</p>
           </div>

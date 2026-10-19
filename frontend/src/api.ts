@@ -57,8 +57,14 @@ export const api = {
 
   getBets: (userId?: number) =>
     request<Bet[]>(userId ? `/bets?user_id=${userId}` : "/bets"),
+  // `odds` must be DECIMAL odds (e.g. 2.1), not American (-140). See odds.ts.
   placeBet: (bet: Omit<Bet, "id" | "status">) =>
     request<Bet>("/bets", { method: "POST", body: JSON.stringify(bet) }),
+  settleBet: (betId: number, status: "won" | "lost") =>
+    request<Bet>(`/bets/${betId}/settle`, {
+      method: "POST",
+      body: JSON.stringify({ status }),
+    }),
 
   getGroupBets: () => request<GroupBet[]>("/group-bets"),
   createGroupBet: (
