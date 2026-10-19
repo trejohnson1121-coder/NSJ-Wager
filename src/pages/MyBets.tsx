@@ -1,43 +1,66 @@
-type Bet = {
-  team: string;
+export type PlacedBet = {
+  id: number;
+  label: string;
+  legs: number;
   odds: number;
   stake: number;
   payout: number;
-  status: string;
+  status: "Pending" | "Won" | "Lost";
 };
 
 type MyBetsProps = {
-  myBets: Bet[];
+  myBets: PlacedBet[];
 };
+
+function formatOdds(odds: number) {
+  const rounded = Math.round(odds);
+  return `${rounded > 0 ? "+" : ""}${rounded}`;
+}
 
 function MyBets({ myBets }: MyBetsProps) {
   return (
-    <div className="my-bets">
-      <h1>My Bets</h1>
+    <main className="my-bets">
+      <h2>My Bets</h2>
 
       {myBets.length === 0 ? (
-        <p>You haven't placed any bets yet.</p>
+        <div className="no-games">
+          <h3>No bets yet</h3>
+          <p>Head to Sports to build your first bet slip.</p>
+        </div>
       ) : (
         <div className="bet-history">
-          <h2>Bet History</h2>
+          {[...myBets].reverse().map((bet) => (
+            <div className="bet-card" key={bet.id}>
+              <div className="bet-card-header">
+                <span className="bet-type">
+                  {bet.legs > 1 ? `${bet.legs}-Leg Parlay` : "Single"}
+                </span>
+                <span className={`bet-status status-${bet.status.toLowerCase()}`}>
+                  {bet.status}
+                </span>
+              </div>
 
-          {myBets.map((bet, index) => (
-            <div className="bet-card" key={index}>
-              <h3>
-                {bet.team} ({bet.odds > 0 ? "+" : ""}
-                {bet.odds})
-              </h3>
+              <h3>{bet.label}</h3>
 
-              <p>Stake: ${bet.stake.toFixed(2)}</p>
-
-              <p>Potential Payout: ${bet.payout.toFixed(2)}</p>
-
-              <p>Status: {bet.status}</p>
+              <div className="bet-card-stats">
+                <div>
+                  <span>Odds</span>
+                  <strong>{formatOdds(bet.odds)}</strong>
+                </div>
+                <div>
+                  <span>Stake</span>
+                  <strong>${bet.stake.toFixed(2)}</strong>
+                </div>
+                <div>
+                  <span>To Win</span>
+                  <strong>${bet.payout.toFixed(2)}</strong>
+                </div>
+              </div>
             </div>
           ))}
         </div>
       )}
-    </div>
+    </main>
   );
 }
 

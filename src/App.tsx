@@ -1,6 +1,6 @@
 import { useState } from "react";
 import "./App.css";
-import MyBets from "./pages/MyBets";
+import MyBets, { type PlacedBet } from "./pages/MyBets";
 
 type Game = {
   id: number;
@@ -22,8 +22,12 @@ type PlayerProp = {
   underOdds: number;
 };
 
-type Bet = {
-  team: string;
+// One pick on the bet slip. Named "Selection" so it doesn't clash with
+// the backend's Bet type in api.ts.
+type Selection = {
+  id: string; // unique pick, e.g. "game-1-away"
+  marketId: string; // the game or prop it belongs to, e.g. "game-1"
+  label: string;
   odds: number;
 };
 
@@ -31,26 +35,50 @@ const games: Game[] = [
   {
     id: 1,
     league: "NBA",
-    awayTeam: "Los Angeles Lakers",
-    homeTeam: "Boston Celtics",
-    awayOdds: 120,
-    homeOdds: -140,
+    homeTeam: "Los Angeles Lakers",
+    awayTeam: "Boston Celtics",
+    homeOdds: 120,
+    awayOdds: -140,
   },
   {
     id: 2,
-    league: "NFL",
-    awayTeam: "Dallas Cowboys",
-    homeTeam: "Philadelphia Eagles",
-    awayOdds: 135,
-    homeOdds: -155,
+    league: "NBA",
+    homeTeam: "Golden State Warriors",
+    awayTeam: "Miami Heat",
+    homeOdds: -110,
+    awayOdds: -110,
   },
   {
     id: 3,
-    league: "NBA",
-    awayTeam: "Golden State Warriors",
-    homeTeam: "Miami Heat",
-    awayOdds: -110,
+    league: "NFL",
+    homeTeam: "Dallas Cowboys",
+    awayTeam: "Philadelphia Eagles",
+    homeOdds: 135,
+    awayOdds: -155,
+  },
+  {
+    id: 4,
+    league: "NFL",
+    homeTeam: "Kansas City Chiefs",
+    awayTeam: "Buffalo Bills",
+    homeOdds: -120,
+    awayOdds: 100,
+  },
+  {
+    id: 5,
+    league: "MLB",
+    homeTeam: "New York Yankees",
+    awayTeam: "Boston Red Sox",
+    homeOdds: -125,
+    awayOdds: 105,
+  },
+  {
+    id: 6,
+    league: "Soccer",
+    homeTeam: "Manchester City",
+    awayTeam: "Arsenal",
     homeOdds: -110,
+    awayOdds: 275,
   },
 ];
 
@@ -105,7 +133,12 @@ function calculatePayout(odds: number, stake: number) {
   return stake + (stake * 100) / Math.abs(odds);
 }
 
-function calculateParlayOdds(bets: Bet[]) {
+function formatOdds(odds: number) {
+  const rounded = Math.round(odds);
+  return `${rounded > 0 ? "+" : ""}${rounded}`;
+}
+
+function calculateParlayOdds(bets: Selection[]) {
   let decimalOdds = 1;
 
   bets.forEach((bet) => {
@@ -120,7 +153,7 @@ function calculateParlayOdds(bets: Bet[]) {
 }
 
 function App() {
-  const [selectedBets, setSelectedBets] = useState<Bet[]>([]);
+  const [selectedBets, setSelectedBets] = useState<Selection[]>([]);
 
   const [stake, setStake] = useState<string>("");
 
@@ -130,43 +163,37 @@ function App() {
 
   const [selectedSport, setSelectedSport] = useState("All");
 
-  const [sportsTab, setSportsTab] = useState<
-    "sports" | "players"
-  >("sports");
+  const [sportsTab, setSportsTab] = useState<"sports" | "players">(
+    "sports",
+  );
 
-  const [myBets, setMyBets] = useState<
-    {
-      team: string;
-      odds: number;
-      stake: number;
-      payout: number;
-      status: string;
-    }[]
-  >([]);
+  const [myBets, setMyBets] = useState<PlacedBet[]>([]);
 
-  const addBet = (team: string, odds: number) => {
-    const alreadySelected = selectedBets.some(
-      (bet) => bet.team === team,
+  // Adds a pick to the slip. Only one pick per game/prop is allowed:
+  // clicking the same pick again removes it, and clicking the other side
+  // of the same game/prop swaps it in.
+  const addBet = (selection: Selection) => {
+    const sameMarket = selectedBets.find(
+      (bet) => bet.marketId === selection.marketId,
     );
 
-    if (alreadySelected) {
+    if (sameMarket?.id === selection.id) {
+      removeBet(selection.id);
       return;
     }
 
     setSelectedBets([
-      ...selectedBets,
-      {
-        team,
-        odds,
-      },
+      ...selectedBets.filter((bet) => bet.marketId !== selection.marketId),
+      selection,
     ]);
   };
 
-  const removeBet = (team: string) => {
-    setSelectedBets(
-      selectedBets.filter((bet) => bet.team !== team),
-    );
+  const removeBet = (id: string) => {
+    setSelectedBets(selectedBets.filter((bet) => bet.id !== id));
   };
+
+  const isSelected = (id: string) =>
+    selectedBets.some((bet) => bet.id === id);
 
   const clearBets = () => {
     setSelectedBets([]);
@@ -174,14 +201,12 @@ function App() {
   };
 
   const parlayOdds =
-    selectedBets.length > 0
-      ? calculateParlayOdds(selectedBets)
-      : 0;
+    selectedBets.length > 0 ? calculateParlayOdds(selectedBets) : 0;
 
   const payout =
-  selectedBets.length > 0
-    ? calculatePayout(parlayOdds, Number(stake))
-    : 0;
+    selectedBets.length > 0
+      ? calculatePayout(parlayOdds, Number(stake))
+      : 0;
 
   const placeBet = () => {
     if (selectedBets.length === 0) {
@@ -201,15 +226,16 @@ function App() {
 
     setBalance(balance - Number(stake));
 
-    const betNames = selectedBets
-      .map((bet) => bet.team)
-      .join(" + ");
+    const betNames = selectedBets.map((bet) => bet.label).join(" + ");
+    const isParlay = selectedBets.length > 1;
 
     setMyBets([
       ...myBets,
       {
-        team: betNames,
-        odds: parlayOdds,
+        id: Date.now(),
+        label: betNames,
+        legs: selectedBets.length,
+        odds: isParlay ? parlayOdds : selectedBets[0].odds,
         stake: Number(stake),
         payout: payout,
         status: "Pending",
@@ -217,9 +243,7 @@ function App() {
     ]);
 
     alert(
-      `Parlay placed! Potential payout: $${payout.toFixed(
-        2,
-      )}`,
+      `${isParlay ? "Parlay" : "Bet"} placed! Potential payout: $${payout.toFixed(2)}`,
     );
 
     setSelectedBets([]);
@@ -233,26 +257,36 @@ function App() {
         <h1>NSJ Wager</h1>
 
         <nav>
-          <button onClick={() => setPage("home")}>
+          <button
+            className={page === "home" ? "active-nav" : ""}
+            onClick={() => setPage("home")}
+          >
             Home
           </button>
 
-          <button onClick={() => setPage("sports")}>
+          <button
+            className={page === "sports" ? "active-nav" : ""}
+            onClick={() => setPage("sports")}
+          >
             Sports
           </button>
 
-          <button onClick={() => setPage("my-bets")}>
+          <button
+            className={page === "my-bets" ? "active-nav" : ""}
+            onClick={() => setPage("my-bets")}
+          >
             My Bets
           </button>
 
-          <button onClick={() => setPage("profile")}>
+          <button
+            className={page === "profile" ? "active-nav" : ""}
+            onClick={() => setPage("profile")}
+          >
             Profile
           </button>
         </nav>
 
-        <div className="balance">
-          Balance: ${balance.toFixed(2)}
-        </div>
+        <div className="balance">Balance: ${balance.toFixed(2)}</div>
       </header>
 
       {/* Home Page */}
@@ -260,18 +294,13 @@ function App() {
         <main className="home-page">
           <h2>Welcome to NSJ Wager</h2>
 
-          <p>
-            A simulated sports betting experience using fake
-            money.
-          </p>
+          <p>A simulated sports betting experience using fake money.</p>
 
           <div className="home-cards">
             <div className="home-card">
               <h3>Sports</h3>
 
-              <p>
-                View games and choose your simulated bets.
-              </p>
+              <p>View games and choose your simulated bets.</p>
 
               <button onClick={() => setPage("sports")}>
                 View Sports
@@ -281,9 +310,7 @@ function App() {
             <div className="home-card">
               <h3>My Bets</h3>
 
-              <p>
-                View your simulated betting history.
-              </p>
+              <p>View your simulated betting history.</p>
 
               <button onClick={() => setPage("my-bets")}>
                 View My Bets
@@ -293,9 +320,7 @@ function App() {
             <div className="home-card">
               <h3>Balance</h3>
 
-              <strong>
-                ${balance.toFixed(2)}
-              </strong>
+              <strong>${balance.toFixed(2)}</strong>
             </div>
           </div>
         </main>
@@ -303,32 +328,24 @@ function App() {
 
       {/* Sports Page */}
       {page === "sports" && (
-        <main className="main-content">
+        <div className="main-content">
           <section className="sports-section">
             <h2>Sports</h2>
 
-            {/* Sports Tabs */}
+            {/* Sports / Player Props Tabs */}
             <div className="sports-tabs">
               <button
-                className={
-                  sportsTab === "sports"
-                    ? "active-tab"
-                    : ""
-                }
+                className={sportsTab === "sports" ? "active-tab" : ""}
                 onClick={() => setSportsTab("sports")}
               >
-                🏆 Sports
+                Sports
               </button>
 
               <button
-                className={
-                  sportsTab === "players"
-                    ? "active-tab"
-                    : ""
-                }
+                className={sportsTab === "players" ? "active-tab" : ""}
                 onClick={() => setSportsTab("players")}
               >
-                👤 Player Props
+                Player Props
               </button>
             </div>
 
@@ -336,48 +353,18 @@ function App() {
             {sportsTab === "sports" && (
               <>
                 <div className="sports-buttons">
-                  <button
-                    onClick={() =>
-                      setSelectedSport("NBA")
-                    }
-                  >
-                    🏀 NBA
-                  </button>
-
-                  <button
-                    onClick={() =>
-                      setSelectedSport("NFL")
-                    }
-                  >
-                    🏈 NFL
-                  </button>
-
-                  <button
-                    onClick={() =>
-                      setSelectedSport("MLB")
-                    }
-                  >
-                    ⚾ MLB
-                  </button>
-
-                  <button
-                    onClick={() =>
-                      setSelectedSport("Soccer")
-                    }
-                  >
-                    ⚽ Soccer
-                  </button>
-
-                  <button
-                    onClick={() =>
-                      setSelectedSport("All")
-                    }
-                  >
-                    All Sports
-                  </button>
+                  {["All", "NBA", "NFL", "MLB", "Soccer"].map((sport) => (
+                    <button
+                      key={sport}
+                      className={
+                        selectedSport === sport ? "selected-sport" : ""
+                      }
+                      onClick={() => setSelectedSport(sport)}
+                    >
+                      {sport}
+                    </button>
+                  ))}
                 </div>
-
-                <h2>Today's Games</h2>
 
                 <div className="games">
                   {games
@@ -387,134 +374,133 @@ function App() {
                         game.league === selectedSport,
                     )
                     .map((game) => (
-                      <div
-                        className="game-card"
-                        key={game.id}
-                      >
-                        <span className="league">
-                          {game.league}
-                        </span>
+                      <div className="game-card" key={game.id}>
+                        <p className="league">{game.league}</p>
 
                         <h3>
-                          {game.awayTeam} vs.{" "}
-                          {game.homeTeam}
+                          {game.awayTeam} vs. {game.homeTeam}
                         </h3>
 
                         <div className="odds">
                           <button
+                            className={
+                              isSelected(`game-${game.id}-away`)
+                                ? "selected-odds"
+                                : ""
+                            }
                             onClick={() =>
-                              addBet(
-                                game.awayTeam,
-                                game.awayOdds,
-                              )
+                              addBet({
+                                id: `game-${game.id}-away`,
+                                marketId: `game-${game.id}`,
+                                label: game.awayTeam,
+                                odds: game.awayOdds,
+                              })
                             }
                           >
-                            <span>
-                              {game.awayTeam}
-                            </span>
+                            <span>{game.awayTeam}</span>
 
-                            <strong>
-                              {game.awayOdds > 0
-                                ? "+"
-                                : ""}
-                              {game.awayOdds}
-                            </strong>
+                            <strong>{formatOdds(game.awayOdds)}</strong>
                           </button>
 
                           <button
+                            className={
+                              isSelected(`game-${game.id}-home`)
+                                ? "selected-odds"
+                                : ""
+                            }
                             onClick={() =>
-                              addBet(
-                                game.homeTeam,
-                                game.homeOdds,
-                              )
+                              addBet({
+                                id: `game-${game.id}-home`,
+                                marketId: `game-${game.id}`,
+                                label: game.homeTeam,
+                                odds: game.homeOdds,
+                              })
                             }
                           >
-                            <span>
-                              {game.homeTeam}
-                            </span>
+                            <span>{game.homeTeam}</span>
 
-                            <strong>
-                              {game.homeOdds > 0
-                                ? "+"
-                                : ""}
-                              {game.homeOdds}
-                            </strong>
+                            <strong>{formatOdds(game.homeOdds)}</strong>
                           </button>
                         </div>
                       </div>
                     ))}
+
+                  {games.filter(
+                    (game) =>
+                      selectedSport === "All" ||
+                      game.league === selectedSport,
+                  ).length === 0 && (
+                    <div className="no-games">
+                      <h3>No games available</h3>
+                      <p>
+                        There are currently no games available for{" "}
+                        {selectedSport}.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </>
             )}
 
             {/* Player Props */}
             {sportsTab === "players" && (
-              <>
-                <h2>Player Props</h2>
+              <div className="games">
+                {playerProps.map((prop) => (
+                  <div className="game-card" key={prop.id}>
+                    <p className="league">{prop.league}</p>
 
-                <div className="games">
-                  {playerProps.map((prop) => (
-                    <div
-                      className="game-card"
-                      key={prop.id}
-                    >
-                      <span className="league">
-                        {prop.league}
-                      </span>
+                    <h3>
+                      {prop.player} — {prop.stat}
+                    </h3>
 
-                      <h3>
-                        {prop.player} - {prop.stat}
-                      </h3>
+                    <p>
+                      {prop.team} | Line: <strong>{prop.line}</strong>
+                    </p>
 
-                      <p>
-                        {prop.team} | Line: {prop.line}
-                      </p>
+                    <div className="odds">
+                      <button
+                        className={
+                          isSelected(`prop-${prop.id}-over`)
+                            ? "selected-odds"
+                            : ""
+                        }
+                        onClick={() =>
+                          addBet({
+                            id: `prop-${prop.id}-over`,
+                            marketId: `prop-${prop.id}`,
+                            label: `${prop.player} Over ${prop.line} ${prop.stat}`,
+                            odds: prop.overOdds,
+                          })
+                        }
+                      >
+                        <span>Over {prop.line}</span>
 
-                      <div className="odds">
-                        <button
-                          onClick={() =>
-                            addBet(
-                              `${prop.player} Over ${prop.line} ${prop.stat}`,
-                              prop.overOdds,
-                            )
-                          }
-                        >
-                          <span>
-                            Over {prop.line}
-                          </span>
+                        <strong>{formatOdds(prop.overOdds)}</strong>
+                      </button>
 
-                          <strong>
-                            {prop.overOdds > 0
-                              ? "+"
-                              : ""}
-                            {prop.overOdds}
-                          </strong>
-                        </button>
+                      <button
+                        className={
+                          isSelected(`prop-${prop.id}-under`)
+                            ? "selected-odds"
+                            : ""
+                        }
+                        onClick={() =>
+                          addBet({
+                            id: `prop-${prop.id}-under`,
+                            marketId: `prop-${prop.id}`,
+                            label: `${prop.player} Under ${prop.line} ${prop.stat}`,
+                            odds: prop.underOdds,
+                          })
+                        }
+                      >
+                        <span>Under {prop.line}</span>
 
-                        <button
-                          onClick={() =>
-                            addBet(
-                              `${prop.player} Under ${prop.line} ${prop.stat}`,
-                              prop.underOdds,
-                            )
-                          }
-                        >
-                          <span>
-                            Under {prop.line}
-                          </span>
-
-                          <strong>
-                            {prop.underOdds > 0
-                              ? "+"
-                              : ""}
-                            {prop.underOdds}
-                          </strong>
-                        </button>
-                      </div>
+                        <strong>{formatOdds(prop.underOdds)}</strong>
+                      </button>
                     </div>
-                  ))}
-                </div>
-              </>
+                  </div>
+                ))}
+              </div>
             )}
           </section>
 
@@ -523,127 +509,91 @@ function App() {
             <h2>Bet Slip</h2>
 
             {selectedBets.length === 0 ? (
-              <p>
-                Select an odd to add a bet.
-              </p>
+              <p>Select an odd to add a bet.</p>
             ) : (
               <>
                 <p>
                   <strong>
                     {selectedBets.length} Selection
-                    {selectedBets.length !== 1
-                      ? "s"
-                      : ""}
+                    {selectedBets.length !== 1 ? "s" : ""}
                   </strong>
                 </p>
 
                 {selectedBets.map((bet) => (
-                  <div
-                    className="bet"
-                    key={bet.team}
-                  >
+                  <div className="bet" key={bet.id}>
                     <div>
-                      <strong>
-                        {bet.team}
-                      </strong>
-
-                      <p>
-                        Odds:{" "}
-                        {bet.odds > 0 ? "+" : ""}
-                        {bet.odds}
-                      </p>
+                      <strong>{bet.label}</strong>
+                      <p>Odds: {formatOdds(bet.odds)}</p>
                     </div>
 
                     <button
-                      onClick={() =>
-                        removeBet(bet.team)
-                      }
+                      onClick={() => removeBet(bet.id)}
+                      aria-label={`Remove ${bet.label}`}
                     >
-                      ✕
+                      ×
                     </button>
                   </div>
                 ))}
 
                 <p>
-                  Parlay Odds:{" "}
+                  {selectedBets.length > 1 ? "Parlay Odds" : "Odds"}:{" "}
                   <strong>
-                    {parlayOdds > 0 ? "+" : ""}
-                    {parlayOdds.toFixed(0)}
+                    {formatOdds(
+                      selectedBets.length > 1
+                        ? parlayOdds
+                        : selectedBets[0].odds,
+                    )}
                   </strong>
                 </p>
 
-                <label>
-                  Stake
-                </label>
+                <label htmlFor="stake">Stake</label>
 
                 <input
-  type="number"
-  min="0"
-  value={stake}
-  onChange={(e) =>
-    setStake(e.target.value)
-  }
-  placeholder="Enter stake"
-/>
+                  id="stake"
+                  type="number"
+                  min="0"
+                  value={stake}
+                  onChange={(e) => setStake(e.target.value)}
+                  placeholder="Enter stake"
+                />
 
                 <p>
-                  Potential Payout:{" "}
-                  <strong>
-                    ${payout.toFixed(2)}
-                  </strong>
+                  Potential Payout: <strong>${payout.toFixed(2)}</strong>
                 </p>
 
                 <button
                   className="place-bet"
                   onClick={placeBet}
+                  disabled={selectedBets.length === 0}
                 >
                   Place Simulated Bet
                 </button>
 
-                <button
-                  onClick={clearBets}
-                  style={{
-                    width: "100%",
-                    marginTop: "10px",
-                    padding: "10px",
-                    border: "none",
-                    borderRadius: "8px",
-                    cursor: "pointer",
-                  }}
-                >
+                <button className="clear-bets" onClick={clearBets}>
                   Clear Bet Slip
                 </button>
               </>
             )}
           </aside>
-        </main>
+        </div>
       )}
 
       {/* My Bets */}
-      {page === "my-bets" && (
-        <MyBets myBets={myBets} />
-      )}
+      {page === "my-bets" && <MyBets myBets={myBets} />}
 
       {/* Profile */}
       {page === "profile" && (
         <main className="home-page">
           <h2>Profile</h2>
 
-          <p>
-            Welcome to your NSJ Wager profile.
-          </p>
+          <p>Welcome to your NSJ Wager profile.</p>
 
           <div className="home-card">
             <h3>Account Balance</h3>
 
-            <strong>
-              ${balance.toFixed(2)}
-            </strong>
+            <strong>${balance.toFixed(2)}</strong>
 
-            <p>
-              This application uses simulated money
-              for educational purposes.
-            </p>
+            <p>This application uses simulated money for educational purposes.</p>
           </div>
         </main>
       )}
