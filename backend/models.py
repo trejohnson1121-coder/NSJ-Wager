@@ -1,0 +1,63 @@
+"""
+Data shapes shared by the whole team.
+Change these in a pull request so the frontend knows what changed.
+"""
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+BetStatus = Literal["pending", "won", "lost"]
+
+
+# ---------- Users ----------
+class UserCreate(BaseModel):
+    username: str
+    display_name: str
+
+
+class User(UserCreate):
+    id: int
+    balance: float = 100.0  # fake starting balance for testing
+
+
+# ---------- Bets ----------
+class BetCreate(BaseModel):
+    """What the app sends when someone places a bet."""
+    user_id: int
+    game: str = Field(examples=["Panthers vs Falcons"])
+    sport: str = Field(examples=["NFL"])
+    pick: str = Field(examples=["Panthers"])
+    amount: float = Field(gt=0)
+    odds: float = Field(gt=1, examples=[2.1])
+
+
+class Bet(BetCreate):
+    """What the API sends back."""
+    id: int
+    status: BetStatus = "pending"
+
+
+# ---------- Group bets ----------
+class GroupBetCreate(BaseModel):
+    name: str = Field(examples=["Sunday squad"])
+    creator_id: int
+    game: str
+    sport: str
+    pick: str
+    odds: float = Field(gt=1)
+    buy_in: float = Field(gt=0, description="Amount each member puts in")
+
+
+class GroupBet(GroupBetCreate):
+    id: int
+    members: list[int] = []
+    total_amount: float = 0
+    status: BetStatus = "pending"
+
+
+class JoinGroupBet(BaseModel):
+    user_id: int
+
+
+class SettleBet(BaseModel):
+    status: Literal["won", "lost"]
