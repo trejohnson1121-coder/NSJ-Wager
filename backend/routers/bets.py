@@ -6,45 +6,69 @@ from models import Bet, BetCreate, SettleBet
 router = APIRouter(prefix="/bets", tags=["bets"])
 
 
+def to_bet(row) -> Bet:
+    return Bet(
+        id=row["id"], user_id=row["user_id"], game=row["game"], sport=row["sport"],
+        pick=row["pick"], amount=db.to_dollars(row["amount_cents"]), odds=row["odds"],
+        status=row["status"],
+    )
+
+
 @router.get("", response_model=list[Bet])
 def list_bets(user_id: int | None = None):
     """All bets, or only one user's bets with ?user_id=1"""
-    bets = db.bets.values()
-    if user_id is not None:
-        bets = [b for b in bets if b.user_id == user_id]
-    return list(bets)
+    with db.reading() as conn:
+        if user_id is None:
+            rows = conn.execute("SELECT * FROM bets ORDER BY id").fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM bets WHERE user_id = ? ORDER BY id", (user_id,)).fetchall()
+    return [to_bet(r) for r in rows]
 
 
 @router.get("/{bet_id}", response_model=Bet)
 def get_bet(bet_id: int):
-    bet = db.bets.get(bet_id)
-    if not bet:
+    with db.reading() as conn:
+        row = conn.execute("SELECT * FROM bets WHERE id = ?", (bet_id,)).fetchone()
+    if not row:
         raise HTTPException(404, "Bet not found")
-    return bet
+    return to_bet(row)
 
 
 @router.post("", response_model=Bet, status_code=201)
 def place_bet(data: BetCreate):
-    user = db.users.get(data.user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
-    if user.balance < data.amount:
-        raise HTTPException(400, "Not enough balance")
-    user.balance -= data.amount
-    bet = Bet(id=db.next_id(db.bets), **data.model_dump())
-    db.bets[bet.id] = bet
-    return bet
+    """Saves the bet and takes the stake out of the balance, as one all-or-nothing step."""
+    stake = db.to_cents(data.amount)
+    with db.writing() as conn:
+        if not conn.execute("SELECT 1 FROM users WHERE id = ?", (data.user_id,)).fetchone():
+            raise HTTPException(404, "User not found")
+        if db.balance_cents(conn, data.user_id) < stake:
+            raise HTTPException(400, "Not enough balance")
+        cur = conn.execute(
+            "INSERT INTO bets (user_id, game, sport, pick, amount_cents, odds, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (data.user_id, data.game, data.sport, data.pick, stake, data.odds, db.now()),
+        )
+        bet_id = cur.lastrowid
+        db.record(conn, data.user_id, "bet_stake", -stake, bet_id=bet_id, note=data.pick)
+        row = conn.execute("SELECT * FROM bets WHERE id = ?", (bet_id,)).fetchone()
+    return to_bet(row)
 
 
 @router.post("/{bet_id}/settle", response_model=Bet)
 def settle_bet(bet_id: int, data: SettleBet):
-    """Mark a bet won or lost. Winners get amount x odds back."""
-    bet = db.bets.get(bet_id)
-    if not bet:
-        raise HTTPException(404, "Bet not found")
-    if bet.status != "pending":
-        raise HTTPException(400, "Bet already settled")
-    bet.status = data.status
-    if data.status == "won":
-        db.users[bet.user_id].balance += round(bet.amount * bet.odds, 2)
-    return bet
+    """Mark a bet won or lost. Winners get stake x odds back as a ledger row."""
+    with db.writing() as conn:
+        bet = conn.execute("SELECT * FROM bets WHERE id = ?", (bet_id,)).fetchone()
+        if not bet:
+            raise HTTPException(404, "Bet not found")
+        if bet["status"] != "pending":
+            raise HTTPException(400, "Bet already settled")
+        conn.execute(
+            "UPDATE bets SET status = ?, settled_at = ? WHERE id = ?",
+            (data.status, db.now(), bet_id),
+        )
+        if data.status == "won":
+            payout = round(bet["amount_cents"] * bet["odds"])
+            db.record(conn, bet["user_id"], "bet_payout", payout, bet_id=bet_id, note=bet["pick"])
+        row = conn.execute("SELECT * FROM bets WHERE id = ?", (bet_id,)).fetchone()
+    return to_bet(row)

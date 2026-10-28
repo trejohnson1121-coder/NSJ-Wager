@@ -61,3 +61,27 @@ class JoinGroupBet(BaseModel):
 
 class SettleBet(BaseModel):
     status: Literal["won", "lost"]
+
+
+# ---------- Wallet / ledger ----------
+TransactionType = Literal[
+    "signup_bonus", "deposit", "withdrawal",
+    "bet_stake", "bet_payout", "group_buy_in", "group_payout",
+]
+
+
+class MoneyRequest(BaseModel):
+    """Body for a simulated deposit or withdrawal."""
+    amount: float = Field(gt=0, le=10_000, examples=[25])
+
+
+class Transaction(BaseModel):
+    """One row of the ledger. amount is negative when money leaves the balance."""
+    id: int
+    user_id: int
+    type: TransactionType
+    amount: float
+    bet_id: int | None = None
+    group_bet_id: int | None = None
+    note: str | None = None
+    created_at: str
