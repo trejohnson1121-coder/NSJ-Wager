@@ -1,0 +1,170 @@
+# NSJ Wager — Setup Guide
+
+How to get NSJ Wager running on a Mac. Follow it top to bottom the first time;
+after that, only **Every day** and **Sharing one backend** matter.
+
+## What's in this repo
+
+| Folder | What it is | Owner |
+|---|---|---|
+| `mobile/` | The phone app (Expo / React Native) for iPhone and Android | Joseph |
+| `backend/` | The FastAPI server (Python): routes in `routers/`, data shapes in `models.py` | Navian |
+| `backend/database.py` | The SQLite database and the transaction ledger | Shamar |
+| `frontend/` | The original website version (React + Vite), kept as a backup | Joseph |
+
+`backend/models.py` is the contract between the app and the server. If you change a
+field there, tell the team before you push.
+
+---
+
+## 1. Install the tools (once per Mac)
+
+1. **Git** — open Terminal and run `git --version`. If a popup asks to install
+   developer tools, click **Install**.
+2. **Python 3.13** — download the macOS installer from
+   [python.org/downloads/macos](https://www.python.org/downloads/macos/) and run the `.pkg`.
+   The Mac's built-in Python is 3.9, which is **too old** (the backend needs 3.10+).
+3. **Node.js** — download the **LTS** installer from [nodejs.org](https://nodejs.org).
+4. **VS Code** — [code.visualstudio.com](https://code.visualstudio.com).
+5. **Expo Go** on your phone — free in the App Store / Google Play.
+6. *(Shamar)* **DB Browser for SQLite** — [sqlitebrowser.org](https://sqlitebrowser.org),
+   to look inside the database.
+
+Close and reopen Terminal after installing, so it finds the new tools.
+
+## 2. Download the project (once per Mac)
+
+```bash
+cd ~
+git clone https://github.com/trejohnson1121-coder/NSJ-Wager.git
+cd NSJ-Wager
+git checkout main
+ls          # should include: backend  frontend  mobile
+```
+
+> **Always start from `main`.** The old branches (`dev`, `frontend-ui`,
+> `feature/...`) only contain the first empty commit. If you check one out,
+> the folders above disappear.
+
+## 3. Run the backend
+
+```bash
+cd ~/NSJ-Wager/backend
+python3.13 -m venv venv          # first time only
+source venv/bin/activate         # every time — your prompt starts with (venv)
+pip install -r requirements.txt  # first time, and when requirements.txt changes
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Leave this terminal open. Check it at <http://localhost:8000/health> → `{"status":"ok"}`.
+Every endpoint can be tried at <http://localhost:8000/docs>.
+
+The first start creates `backend/nsj_wager.db` with three test users:
+
+| ID | User | Starting balance |
+|---|---|---|
+| 1 | Joseph | $80.00 |
+| 2 | Shamar | $90.00 |
+| 3 | Navian | $90.00 |
+
+(Everyone gets a $100 sign-up bonus; the seeded sample bet and group bet bring it down.)
+
+**Reset the database:** stop the server (Ctrl+C), run `rm nsj_wager.db`, start it again.
+The database file is never committed (it's in `.gitignore`) — everyone has their own.
+
+## 4. Run the tests
+
+```bash
+cd ~/NSJ-Wager/backend
+source venv/bin/activate
+pip install pytest httpx         # first time only
+python -m pytest                 # should end with: 12 passed
+```
+
+Run them before every push that touches `backend/`.
+
+## 5. Run the phone app
+
+Open a **second** terminal (the backend keeps running in the first):
+
+```bash
+cd ~/NSJ-Wager/mobile
+npm install                      # first time, and after pulling new packages
+npx expo start
+```
+
+Scan the QR code: **iPhone** → Camera app; **Android** → Expo Go → Scan QR code.
+Your phone and Mac must be on the **same Wi-Fi**. The app finds the backend on your
+Mac automatically.
+
+Edit any file in `mobile/src/app/(tabs)/` and save — the phone updates in about a second.
+Press `w` in the Expo terminal to open the app in a browser instead.
+
+## 6. Run the website (optional)
+
+```bash
+cd ~/NSJ-Wager/frontend
+npm install                      # first time only
+npm run dev                      # opens at http://localhost:5173
+```
+
+---
+
+## Sharing one backend (Navian's Mac)
+
+To have everyone use the same users, bets and balances, run the backend on one Mac
+and point the apps at it.
+
+**On the backend Mac:**
+1. Start the backend with `--host 0.0.0.0` (step 3). If macOS asks to allow incoming
+   connections for Python, click **Allow**.
+2. Find its IP: System Settings → Wi-Fi → **Details** (e.g. `192.168.1.42`).
+
+**On every other Mac:**
+1. Check the connection: `curl http://192.168.1.42:8000/health` → `{"status":"ok"}`
+2. Point the phone app at it:
+   ```bash
+   echo 'EXPO_PUBLIC_API_URL=http://192.168.1.42:8000' > ~/NSJ-Wager/mobile/.env
+   cd ~/NSJ-Wager/mobile && npx expo start --clear
+   ```
+3. Website only: change line 4 of `frontend/src/api.ts` to that address.
+
+`.env` is not committed — the IP changes from network to network.
+Campus Wi-Fi often blocks devices from reaching each other; if `curl` hangs, have
+everyone join one phone's hotspot.
+
+---
+
+## Every day: the Git workflow
+
+```bash
+cd ~/NSJ-Wager
+git checkout main
+git pull                                  # get everyone's latest work
+git checkout -b yourname/what-youre-doing # e.g. navian/login
+# ...code, test...
+git add <the folders you changed>
+git commit -m "Short description of the change"
+git push -u origin yourname/what-youre-doing
+```
+
+Then on GitHub click **Compare & pull request** to merge it into `main`. Pull before you
+start and push when you finish, so nobody's work collides.
+
+Never commit `venv/`, `node_modules/`, `.env` or `*.db` — `.gitignore` already skips them.
+
+---
+
+## Troubleshooting
+
+| You see | Fix |
+|---|---|
+| `TypeError: unsupported operand type(s) for \|` when starting the backend | Python is too old. Install 3.13, then `rm -rf venv` and redo step 3 |
+| `[Errno 48] Address already in use` | An old backend is still running: `lsof -ti :8000 \| xargs kill` |
+| `command not found: npm` | Install Node.js (step 1), then open a new terminal |
+| `command not found: python` | Use `python3.13` outside the venv; `python` only exists after `source venv/bin/activate` |
+| `no such file or directory` on `cd` | You're in the wrong folder. `cd ~/NSJ-Wager` first, then `ls` |
+| Folders missing after `git pull` | You're on an old branch. `git checkout main && git pull` |
+| `git push` rejected | Someone pushed first: `git pull --no-rebase`, then push (if an editor opens, type `:wq` and Enter) |
+| App shows "Can't reach the backend" | The address it shows is where it looked. Check the backend is running with `--host 0.0.0.0` and both devices are on the same Wi-Fi |
+| A new database column doesn't appear | Existing database files keep their old tables. Delete `nsj_wager.db` and restart |
