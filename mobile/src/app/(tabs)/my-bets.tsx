@@ -20,7 +20,7 @@ export default function MyBetsScreen() {
 
       {bets.length === 0 && (
         <Card>
-          <Text style={{ color: colors.muted }}>You haven't placed any bets yet.</Text>
+          <Text style={{ color: colors.muted }}>{"You haven't placed any bets yet."}</Text>
         </Card>
       )}
 

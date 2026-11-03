@@ -9,11 +9,12 @@ import { colors } from "@/theme";
 
 type IconName = ComponentProps<typeof FontAwesome>["name"];
 
-const icon =
-  (name: IconName) =>
-  ({ color }: { color: ColorValue }) => (
+const icon = (name: IconName) => {
+  const TabBarIcon = ({ color }: { color: ColorValue }) => (
     <FontAwesome name={name} size={22} color={typeof color === "string" ? color : colors.muted} />
   );
+  return TabBarIcon;
+};
 
 function HeaderBalance() {
   const { user } = useApp();
@@ -51,6 +52,7 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen name="my-bets" options={{ title: "My Bets", tabBarIcon: icon("list") }} />
+      <Tabs.Screen name="groups" options={{ title: "Groups", tabBarIcon: icon("users") }} />
       <Tabs.Screen name="wallet" options={{ title: "Wallet", tabBarIcon: icon("credit-card") }} />
     </Tabs>
   );
