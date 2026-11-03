@@ -7,7 +7,7 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 import { Button, Card, OddsButton, Screen, Title, styles as ui } from "@/components/ui";
 import type { GroupBet } from "@/lib/api";
 import { useApp, type NewGroupBet } from "@/lib/AppContext";
-import { games } from "@/lib/data";
+import { formatStart, type Game } from "@/lib/data";
 import { americanToDecimal, decimalToAmerican, formatAmerican, money } from "@/lib/odds";
 import { colors } from "@/theme";
 
@@ -21,7 +21,7 @@ const STATUS_COLORS = {
 };
 
 export default function GroupsScreen() {
-  const { groupBets, users, currentUserId, user, createGroupBet, joinGroupBet, settleGroupBet } = useApp();
+  const { groupBets, users, currentUserId, user, games, createGroupBet, joinGroupBet, settleGroupBet } = useApp();
   const [creating, setCreating] = useState(false);
   // A message belongs to the user who caused it, so switching users (demo) hides it.
   const [message, setMessage] = useState<{ ok: boolean; text: string; userId: number } | null>(null);
@@ -60,6 +60,7 @@ export default function GroupsScreen() {
 
       {creating ? (
         <CreateForm
+          games={games}
           balance={user?.balance ?? 0}
           onCancel={() => setCreating(false)}
           onCreate={(group) =>
@@ -168,8 +169,9 @@ function GroupCard({
 }
 
 function CreateForm({
-  balance, onCancel, onCreate,
+  games, balance, onCancel, onCreate,
 }: {
+  games: Game[];
   balance: number;
   onCancel: () => void;
   onCreate: (group: NewGroupBet) => void;
@@ -216,7 +218,7 @@ function CreateForm({
         return (
           <View key={g.id} style={{ marginBottom: 10 }}>
             <Text style={styles.formGame}>
-              {g.league} · {gameName}
+              {g.league} · {formatStart(g.startTime)} · {gameName}
             </Text>
             <View style={styles.oddsRow}>
               {(["away", "home"] as const).map((side) => {

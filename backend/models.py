@@ -85,3 +85,22 @@ class Transaction(BaseModel):
     group_bet_id: int | None = None
     note: str | None = None
     created_at: str
+
+
+# ---------- Games (real data from the sports feed, or samples) ----------
+class Game(BaseModel):
+    """A game you can bet on. Odds are American (e.g. -140, +120), like the app shows."""
+    id: str
+    league: str = Field(examples=["NBA"])
+    sport_key: str = Field(examples=["basketball_nba"])
+    home_team: str
+    away_team: str
+    commence_time: str = Field(description="Start time, ISO 8601 UTC")
+    home_odds: int | None = None
+    away_odds: int | None = None
+    bookmaker: str | None = None
+    odds_updated_at: str | None = None
+    completed: bool = False
+    home_score: int | None = None
+    away_score: int | None = None
+    source: Literal["live", "sample"] = "live"

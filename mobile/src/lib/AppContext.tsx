@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { API_URL, api, type Bet, type GroupBet, type Transaction, type User } from "./api";
+import { toGames, type Game } from "./data";
 import { americanToDecimal, combineDecimalOdds } from "./odds";
 
 // There's no login yet, so the app acts as one of the test users from the
@@ -39,6 +40,7 @@ type AppState = {
   bets: Bet[];
   transactions: Transaction[];
   groupBets: GroupBet[];
+  games: Game[];
   backendError: string | null;
   loading: boolean;
   refresh: () => Promise<void>;
@@ -66,20 +68,29 @@ const backendDownMessage = () =>
   `Can't reach the backend at ${API_URL}. Start it with: uvicorn main:app --reload --host 0.0.0.0 --port 8000`;
 
 type Loaded =
-  | { ok: true; user: User; bets: Bet[]; transactions: Transaction[]; groupBets: GroupBet[]; users: User[] }
+  | {
+      ok: true;
+      user: User;
+      bets: Bet[];
+      transactions: Transaction[];
+      groupBets: GroupBet[];
+      users: User[];
+      games: Game[];
+    }
   | { ok: false };
 
 /** Fetches everything the screens need for one user, in parallel. */
 async function loadAll(userId: number): Promise<Loaded> {
   try {
-    const [user, bets, transactions, groupBets, users] = await Promise.all([
+    const [user, bets, transactions, groupBets, users, apiGames] = await Promise.all([
       api.getUser(userId),
       api.getBets(userId),
       api.getTransactions(userId),
       api.getGroupBets(),
       api.getUsers(),
+      api.getGames(),
     ]);
-    return { ok: true, user, bets, transactions, groupBets, users };
+    return { ok: true, user, bets, transactions, groupBets, users, games: toGames(apiGames) };
   } catch {
     return { ok: false };
   }
@@ -92,6 +103,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [bets, setBets] = useState<Bet[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [groupBets, setGroupBets] = useState<GroupBet[]>([]);
+  const [games, setGames] = useState<Game[]>([]);
   const [backendError, setBackendError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [slip, setSlip] = useState<Selection[]>([]);
@@ -104,6 +116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTransactions(r.transactions);
       setGroupBets(r.groupBets);
       setUsers(r.users);
+      setGames(r.games);
       setBackendError(null);
     } else {
       setBackendError(backendDownMessage());
@@ -231,12 +244,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppState>(
     () => ({
       currentUserId, setCurrentUserId, users,
-      user, bets, transactions, groupBets, backendError, loading, refresh,
+      user, bets, transactions, groupBets, games, backendError, loading, refresh,
       slip, toggleSelection, removeSelection, clearSlip, isSelected, slipDecimalOdds,
       placeBet, settleBet, deposit, withdraw,
       createGroupBet, joinGroupBet, settleGroupBet,
     }),
-    [currentUserId, setCurrentUserId, users, user, bets, transactions, groupBets, backendError,
+    [currentUserId, setCurrentUserId, users, user, bets, transactions, groupBets, games, backendError,
      loading, refresh, slip, toggleSelection, removeSelection, clearSlip, isSelected,
      slipDecimalOdds, placeBet, settleBet, deposit, withdraw, createGroupBet, joinGroupBet,
      settleGroupBet],
