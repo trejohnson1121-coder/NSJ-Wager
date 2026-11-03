@@ -4,12 +4,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { Card, OddsButton, Pill, Screen, styles as ui } from "@/components/ui";
 import { useApp } from "@/lib/AppContext";
-import { SPORTS, games, playerProps } from "@/lib/data";
+import { formatStart, leaguesOf, playerProps } from "@/lib/data";
 import { decimalToAmerican, formatAmerican } from "@/lib/odds";
 import { colors } from "@/theme";
 
 export default function SportsScreen() {
-  const { toggleSelection, isSelected, slip, slipDecimalOdds } = useApp();
+  const { toggleSelection, isSelected, slip, slipDecimalOdds, games } = useApp();
   const [tab, setTab] = useState<"games" | "props">("games");
   const [sport, setSport] = useState("All");
 
@@ -40,7 +40,7 @@ export default function SportsScreen() {
       {tab === "games" && (
         <>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills}>
-            {SPORTS.map((s) => (
+            {leaguesOf(games).map((s) => (
               <Pill key={s} label={s} active={sport === s} onPress={() => setSport(s)} />
             ))}
           </ScrollView>
@@ -50,7 +50,12 @@ export default function SportsScreen() {
             const gameName = `${g.awayTeam} vs. ${g.homeTeam}`;
             return (
               <Card key={g.id}>
-                <Text style={ui.label}>{g.league}</Text>
+                <View style={styles.gameHeader}>
+                  <Text style={ui.label}>
+                    {g.league} · {formatStart(g.startTime)}
+                  </Text>
+                  {g.isSample && <Text style={styles.sample}>Sample odds</Text>}
+                </View>
                 <Text style={styles.matchup}>{gameName}</Text>
                 <View style={styles.oddsRow}>
                   {(["away", "home"] as const).map((side) => {
@@ -70,6 +75,7 @@ export default function SportsScreen() {
                     );
                   })}
                 </View>
+                {!g.isSample && g.bookmaker && <Text style={styles.book}>Odds from {g.bookmaker}</Text>}
               </Card>
             );
           })}
@@ -77,7 +83,9 @@ export default function SportsScreen() {
           {shownGames.length === 0 && (
             <Card>
               <Text style={styles.matchup}>No games available</Text>
-              <Text style={{ color: colors.muted }}>There are no {sport} games right now.</Text>
+              <Text style={{ color: colors.muted }}>
+                {sport === "All" ? "There are no upcoming games right now." : `There are no ${sport} games right now.`}
+              </Text>
             </Card>
           )}
         </>
@@ -132,6 +140,12 @@ const styles = StyleSheet.create({
   tabActive: { backgroundColor: colors.accent },
   tabText: { color: colors.primaryDark, fontWeight: "700" },
   pills: { gap: 8, paddingBottom: 12 },
+  gameHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  sample: {
+    fontSize: 11, fontWeight: "700", color: colors.muted, backgroundColor: "#F0F0F0",
+    paddingVertical: 2, paddingHorizontal: 8, borderRadius: 999, overflow: "hidden",
+  },
+  book: { color: colors.muted, fontSize: 12, marginTop: 8 },
   matchup: { fontSize: 16, fontWeight: "800", color: colors.text, marginTop: 4, marginBottom: 10 },
   oddsRow: { flexDirection: "row", gap: 8 },
   slipBar: {

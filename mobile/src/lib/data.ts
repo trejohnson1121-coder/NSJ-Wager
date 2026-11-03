@@ -1,14 +1,43 @@
-// Sample games and player props (same as the web app).
-// Shamar's live odds feed will replace these with real games from the backend.
+// Games now come from the backend (GET /games): real games from the odds feed,
+// or sample games until an API key is set. Player props are still sample data.
+import type { ApiGame } from "./api";
 
+/** A game as the screens use it. American odds, e.g. -140. */
 export type Game = {
-  id: number;
+  id: string;
   league: string;
   awayTeam: string;
   homeTeam: string;
   awayOdds: number;
   homeOdds: number;
+  startTime: string; // ISO 8601 UTC
+  bookmaker: string | null;
+  isSample: boolean;
 };
+
+/** Backend shape -> screen shape. Games without odds can't be bet on, so they're dropped. */
+export function toGames(apiGames: ApiGame[]): Game[] {
+  return apiGames
+    .filter((g) => g.home_odds !== null && g.away_odds !== null)
+    .map((g) => ({
+      id: g.id,
+      league: g.league,
+      awayTeam: g.away_team,
+      homeTeam: g.home_team,
+      awayOdds: g.away_odds as number,
+      homeOdds: g.home_odds as number,
+      startTime: g.commence_time,
+      bookmaker: g.bookmaker,
+      isSample: g.source === "sample",
+    }));
+}
+
+/** "Tue 7:30 PM" in the phone's own time zone. */
+export function formatStart(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
 
 export type PlayerProp = {
   id: number;
@@ -20,57 +49,6 @@ export type PlayerProp = {
   overOdds: number;
   underOdds: number;
 };
-
-export const games: Game[] = [
-  {
-    id: 1,
-    league: "NBA",
-    homeTeam: "Los Angeles Lakers",
-    awayTeam: "Boston Celtics",
-    homeOdds: 120,
-    awayOdds: -140,
-  },
-  {
-    id: 2,
-    league: "NBA",
-    homeTeam: "Golden State Warriors",
-    awayTeam: "Miami Heat",
-    homeOdds: -110,
-    awayOdds: -110,
-  },
-  {
-    id: 3,
-    league: "NFL",
-    homeTeam: "Dallas Cowboys",
-    awayTeam: "Philadelphia Eagles",
-    homeOdds: 135,
-    awayOdds: -155,
-  },
-  {
-    id: 4,
-    league: "NFL",
-    homeTeam: "Kansas City Chiefs",
-    awayTeam: "Buffalo Bills",
-    homeOdds: -120,
-    awayOdds: 100,
-  },
-  {
-    id: 5,
-    league: "MLB",
-    homeTeam: "New York Yankees",
-    awayTeam: "Boston Red Sox",
-    homeOdds: -125,
-    awayOdds: 105,
-  },
-  {
-    id: 6,
-    league: "Soccer",
-    homeTeam: "Manchester City",
-    awayTeam: "Arsenal",
-    homeOdds: -110,
-    awayOdds: 275,
-  },
-];
 
 export const playerProps: PlayerProp[] = [
   {
@@ -115,4 +93,7 @@ export const playerProps: PlayerProp[] = [
   },
 ];
 
-export const SPORTS = ["All", "NBA", "NFL", "MLB", "Soccer"];
+/** Sport filter pills: "All" plus every league that has games right now. */
+export function leaguesOf(games: Game[]): string[] {
+  return ["All", ...Array.from(new Set(games.map((g) => g.league)))];
+}

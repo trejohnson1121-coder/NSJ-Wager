@@ -8,14 +8,20 @@ Then open http://localhost:8000/docs to try every endpoint.
 
 Data is saved in backend/nsj_wager.db (SQLite). Delete that file to reset
 back to the test users.
+
+Real games and odds: put ODDS_API_KEY=... in backend/.env (see odds_feed.py).
 """
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from dotenv import load_dotenv
+
+load_dotenv()  # reads backend/.env (ODDS_API_KEY etc.) before anything else runs
+
+from fastapi import FastAPI  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware
 
-import database as db
-from routers import bets, group_bets, users, wallet
+import database as db  # noqa: E402
+from routers import bets, games, group_bets, users, wallet  # noqa: E402
 
 
 @asynccontextmanager
@@ -39,6 +45,7 @@ app.include_router(users.router)
 app.include_router(wallet.router)
 app.include_router(bets.router)
 app.include_router(group_bets.router)
+app.include_router(games.router)
 
 
 @app.get("/health", tags=["health"])

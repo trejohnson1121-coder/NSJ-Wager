@@ -1,0 +1,158 @@
+{
+  "_note": "Sample responses shaped like The Odds API v4 (/odds and /scores). Tests load these instead of calling the real API, so running tests never spends credits. Times are written as {now+24h} / {now-3h} and filled in when the tests load them.",
+  "basketball_nba": [
+    {
+      "id": "nba-upcoming-1",
+      "sport_key": "basketball_nba",
+      "sport_title": "NBA",
+      "commence_time": "{now+24h}",
+      "home_team": "Los Angeles Lakers",
+      "away_team": "Boston Celtics",
+      "bookmakers": [
+        {
+          "key": "partialbook",
+          "title": "Partial Book",
+          "last_update": "{now+0h}",
+          "markets": [
+            {
+              "key": "h2h",
+              "outcomes": [
+                {
+                  "name": "Los Angeles Lakers",
+                  "price": 120
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "draftkings",
+          "title": "DraftKings",
+          "last_update": "{now+0h}",
+          "markets": [
+            {
+              "key": "h2h",
+              "outcomes": [
+                {
+                  "name": "Boston Celtics",
+                  "price": -140
+                },
+                {
+                  "name": "Los Angeles Lakers",
+                  "price": 120
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nba-started-2",
+      "sport_key": "basketball_nba",
+      "sport_title": "NBA",
+      "commence_time": "{now-3h}",
+      "home_team": "Golden State Warriors",
+      "away_team": "Miami Heat",
+      "bookmakers": [
+        {
+          "key": "fanduel",
+          "title": "FanDuel",
+          "last_update": "{now+0h}",
+          "markets": [
+            {
+              "key": "h2h",
+              "outcomes": [
+                {
+                  "name": "Miami Heat",
+                  "price": -110
+                },
+                {
+                  "name": "Golden State Warriors",
+                  "price": -110
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nba-no-odds-3",
+      "sport_key": "basketball_nba",
+      "sport_title": "NBA",
+      "commence_time": "{now+48h}",
+      "home_team": "Denver Nuggets",
+      "away_team": "Phoenix Suns",
+      "bookmakers": []
+    }
+  ],
+  "americanfootball_nfl": [
+    {
+      "id": "nfl-upcoming-1",
+      "sport_key": "americanfootball_nfl",
+      "sport_title": "NFL",
+      "commence_time": "{now+72h}",
+      "home_team": "Kansas City Chiefs",
+      "away_team": "Buffalo Bills",
+      "bookmakers": [
+        {
+          "key": "betmgm",
+          "title": "BetMGM",
+          "last_update": "{now+0h}",
+          "markets": [
+            {
+              "key": "h2h",
+              "outcomes": [
+                {
+                  "name": "Buffalo Bills",
+                  "price": 105
+                },
+                {
+                  "name": "Kansas City Chiefs",
+                  "price": -125
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "soccer_epl": [
+    {
+      "id": "epl-1",
+      "sport_key": "soccer_epl",
+      "sport_title": "EPL",
+      "commence_time": "{now+96h}",
+      "home_team": "Manchester City",
+      "away_team": "Arsenal",
+      "bookmakers": [
+        {
+          "key": "williamhill_us",
+          "title": "Caesars",
+          "last_update": "{now+0h}",
+          "markets": [
+            {
+              "key": "h2h",
+              "outcomes": [
+                {
+                  "name": "Manchester City",
+                  "price": -110
+                },
+                {
+                  "name": "Arsenal",
+                  "price": 275
+                },
+                {
+                  "name": "Draw",
+                  "price": 270
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

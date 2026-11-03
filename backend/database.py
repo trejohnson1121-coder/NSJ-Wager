@@ -103,6 +103,40 @@ CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON transactions
 BEGIN SELECT RAISE(ABORT, 'ledger rows are permanent and cannot be changed'); END;
 CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON transactions
 BEGIN SELECT RAISE(ABORT, 'ledger rows are permanent and cannot be deleted'); END;
+
+-- Real games, odds and scores from the sports data feed (see odds_feed.py).
+-- Until an API key is set, this holds sample games (ids start with "sample-").
+CREATE TABLE IF NOT EXISTS games (
+    id                TEXT    PRIMARY KEY,        -- the feed's event id, e.g. "e912304de2b2ce35b473ce2ecd3d1502"
+    sport_key         TEXT    NOT NULL,           -- the feed's sport, e.g. "basketball_nba"
+    league            TEXT    NOT NULL,           -- what the app shows, e.g. "NBA"
+    home_team         TEXT    NOT NULL,
+    away_team         TEXT    NOT NULL,
+    commence_time     TEXT    NOT NULL,           -- start time, ISO 8601 UTC
+    home_odds         INTEGER,                    -- American odds, e.g. -140 (NULL = no odds yet)
+    away_odds         INTEGER,
+    bookmaker         TEXT,                       -- which sportsbook the odds came from
+    odds_updated_at   TEXT,
+    completed         INTEGER NOT NULL DEFAULT 0, -- 1 once the game is final
+    home_score        INTEGER,
+    away_score        INTEGER,
+    scores_updated_at TEXT,
+    source            TEXT    NOT NULL DEFAULT 'live' CHECK (source IN ('live', 'sample'))
+);
+CREATE INDEX IF NOT EXISTS idx_games_league ON games(league, commence_time);
+
+-- One row per call to the feed, so we can cache (and see how many credits are left).
+CREATE TABLE IF NOT EXISTS feed_runs (
+    id                INTEGER PRIMARY KEY,
+    sport_key         TEXT    NOT NULL,
+    kind              TEXT    NOT NULL CHECK (kind IN ('odds', 'scores')),
+    fetched_at        TEXT    NOT NULL,
+    ok                INTEGER NOT NULL,           -- 1 = success, 0 = the call failed
+    games_saved       INTEGER NOT NULL DEFAULT 0,
+    credits_remaining INTEGER,                    -- from the feed's response headers, when sent
+    error             TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_feed_runs_lookup ON feed_runs(sport_key, kind, fetched_at);
 """
 
 
@@ -205,6 +239,8 @@ def init_db() -> None:
     with writing() as conn:
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             _seed(conn)
+        if conn.execute("SELECT COUNT(*) FROM games").fetchone()[0] == 0:
+            _seed_sample_games(conn)
 
 
 def _seed(conn) -> None:
@@ -232,3 +268,31 @@ def _seed(conn) -> None:
             (group_id, member, now()),
         )
         record(conn, member, "group_buy_in", -1000, group_bet_id=group_id)
+
+
+# Sample games so the app works before an API key is set. They're replaced by
+# real games the first time the feed returns data (odds_feed.py).
+SAMPLE_GAMES = [
+    # (league, sport_key, away, home, away_odds, home_odds, days from now)
+    ("NBA", "basketball_nba", "Boston Celtics", "Los Angeles Lakers", -140, 120, 1),
+    ("NBA", "basketball_nba", "Miami Heat", "Golden State Warriors", -110, -110, 1),
+    ("NFL", "americanfootball_nfl", "Philadelphia Eagles", "Dallas Cowboys", -155, 135, 3),
+    ("NFL", "americanfootball_nfl", "Buffalo Bills", "Kansas City Chiefs", 100, -120, 3),
+    ("MLB", "baseball_mlb", "Boston Red Sox", "New York Yankees", 105, -125, 2),
+    ("Soccer", "soccer_epl", "Arsenal", "Manchester City", 275, -110, 4),
+]
+
+
+def _seed_sample_games(conn) -> None:
+    from datetime import timedelta
+
+    start = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    for i, (league, sport_key, away, home, away_odds, home_odds, days) in enumerate(SAMPLE_GAMES, start=1):
+        conn.execute(
+            "INSERT INTO games (id, sport_key, league, home_team, away_team, commence_time,"
+            " home_odds, away_odds, bookmaker, odds_updated_at, source)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Sample', ?, 'sample')",
+            (f"sample-{i}", sport_key, league, home, away,
+             (start + timedelta(days=days)).isoformat(timespec="seconds"),
+             home_odds, away_odds, now()),
+        )

@@ -1,0 +1,53 @@
+{
+  "_note": "Sample responses shaped like The Odds API v4 (/odds and /scores). Tests load these instead of calling the real API, so running tests never spends credits. Times are written as {now+24h} / {now-3h} and filled in when the tests load them.",
+  "basketball_nba": [
+    {
+      "id": "nba-started-2",
+      "sport_key": "basketball_nba",
+      "sport_title": "NBA",
+      "commence_time": "{now-3h}",
+      "completed": true,
+      "home_team": "Golden State Warriors",
+      "away_team": "Miami Heat",
+      "scores": [
+        {
+          "name": "Golden State Warriors",
+          "score": "112"
+        },
+        {
+          "name": "Miami Heat",
+          "score": "118"
+        }
+      ],
+      "last_update": "{now+0h}"
+    },
+    {
+      "id": "nba-upcoming-1",
+      "sport_key": "basketball_nba",
+      "sport_title": "NBA",
+      "commence_time": "{now+24h}",
+      "completed": false,
+      "home_team": "Los Angeles Lakers",
+      "away_team": "Boston Celtics",
+      "scores": null,
+      "last_update": null
+    },
+    {
+      "id": "never-saved",
+      "sport_key": "basketball_nba",
+      "completed": true,
+      "home_team": "A",
+      "away_team": "B",
+      "scores": [
+        {
+          "name": "A",
+          "score": "1"
+        },
+        {
+          "name": "B",
+          "score": "2"
+        }
+      ]
+    }
+  ]
+}

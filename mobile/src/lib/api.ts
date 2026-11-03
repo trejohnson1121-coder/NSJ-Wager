@@ -45,6 +45,24 @@ export interface Bet {
   status: BetStatus;
 }
 
+/** A game from GET /games. Odds are American (e.g. -140); null means no odds yet. */
+export interface ApiGame {
+  id: string;
+  league: string;
+  sport_key: string;
+  home_team: string;
+  away_team: string;
+  commence_time: string;
+  home_odds: number | null;
+  away_odds: number | null;
+  bookmaker: string | null;
+  odds_updated_at: string | null;
+  completed: boolean;
+  home_score: number | null;
+  away_score: number | null;
+  source: "live" | "sample";
+}
+
 export interface GroupBet {
   id: number;
   name: string;
@@ -115,6 +133,9 @@ export const api = {
   settleBet: (betId: number, status: "won" | "lost") => post<Bet>(`/bets/${betId}/settle`, { status }),
 
   // Group bets
+  // Games: real ones from the odds feed, or samples until an API key is set
+  getGames: () => request<ApiGame[]>("/games"),
+
   getGroupBets: () => request<GroupBet[]>("/group-bets"),
   createGroupBet: (group: Omit<GroupBet, "id" | "members" | "total_amount" | "status">) =>
     post<GroupBet>("/group-bets", group),

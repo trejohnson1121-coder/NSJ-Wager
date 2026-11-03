@@ -72,13 +72,40 @@ The first start creates `backend/nsj_wager.db` with three test users:
 **Reset the database:** stop the server (Ctrl+C), run `rm nsj_wager.db`, start it again.
 The database file is never committed (it's in `.gitignore`) — everyone has their own.
 
+## Real games and odds (Shamar)
+
+Without a key, the app shows 6 **sample games** (marked "Sample odds"). To pull
+real games, odds and scores from [The Odds API](https://the-odds-api.com):
+
+1. Sign up for the free **Starter** plan (500 credits a month, no card) and copy your key from the email.
+2. Create your `.env` and paste the key after `ODDS_API_KEY=`:
+   ```bash
+   cd ~/NSJ-Wager/backend
+   cp .env.example .env
+   open -e .env          # opens it in TextEdit
+   ```
+   `.env` is in `.gitignore`. **Never commit it or paste the key in GitHub.**
+3. Restart the backend (Ctrl+C, then the `uvicorn` command). Open the app: the Sports
+   tab now shows real NBA and NFL games with "Odds from DraftKings" (or another book).
+4. Check how it's going at <http://localhost:8000/games/status>: which calls ran,
+   how many credits are left, and any error from the API.
+
+**How credits are spent:** the backend saves games in the `games` table and only calls
+the API again when the saved odds are older than 12 hours, so opening the app is free.
+With NBA + NFL that's about 360 credits a month. `POST /games/refresh` forces a fetch
+(it uses credits). Change sports or timing in `.env` (see `.env.example`).
+
+Betting closes when a game starts, and finished games get their final score from the
+API. The code is in `backend/odds_feed.py` and `backend/routers/games.py`; the table
+is in `database.py`.
+
 ## 4. Run the tests
 
 ```bash
 cd ~/NSJ-Wager/backend
 source venv/bin/activate
 pip install pytest httpx         # first time only
-python -m pytest                 # should end with: 12 passed
+python -m pytest                 # should end with: 27 passed
 ```
 
 Run them before every push that touches `backend/`.
@@ -167,4 +194,6 @@ Never commit `venv/`, `node_modules/`, `.env` or `*.db` — `.gitignore` already
 | Folders missing after `git pull` | You're on an old branch. `git checkout main && git pull` |
 | `git push` rejected | Someone pushed first: `git pull --no-rebase`, then push (if an editor opens, type `:wq` and Enter) |
 | App shows "Can't reach the backend" | The address it shows is where it looked. Check the backend is running with `--host 0.0.0.0` and both devices are on the same Wi-Fi |
+| Sports tab still says "Sample odds" after adding a key | Restart the backend, then check <http://localhost:8000/games/status> for the error (e.g. "HTTP 401 API key is not valid") |
+| `ModuleNotFoundError: No module named 'dotenv'` | `pip install -r requirements.txt` again (a new package was added) |
 | A new database column doesn't appear | Existing database files keep their old tables. Delete `nsj_wager.db` and restart |
