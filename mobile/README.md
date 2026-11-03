@@ -44,11 +44,12 @@ src/
 │       ├── sports.tsx      Games + Player Props
 │       ├── slip.tsx        Bet Slip
 │       ├── my-bets.tsx     Bet history (+ demo Won/Lost buttons)
+│       ├── groups.tsx      Group bets: create, join, demo settle
 │       └── wallet.tsx      Simulated deposit/withdraw + transaction ledger
 ├── components/ui.tsx       shared buttons, cards, odds buttons
 ├── lib/
 │   ├── api.ts              every backend call
-│   ├── AppContext.tsx      user, bets, ledger and bet slip shared by all screens
+│   ├── AppContext.tsx      user, bets, ledger, group bets and bet slip shared by all screens
 │   ├── odds.ts             American <-> decimal odds
 │   └── data.ts             sample games (to be replaced by Shamar's live odds)
 └── theme.ts                colors (same as the web app)
@@ -58,7 +59,14 @@ src/
 
 ```
 npx tsc --noEmit     # type check
+npm run lint         # lint (Expo's ESLint rules)
 ```
+
+## Testing group bets with one phone
+
+There's no log-in yet, so the Home screen has a **Playing as (demo)** switcher.
+Create a group bet as Joseph, switch to Shamar, open Groups and tap **Join**,
+then **Mark Won**: both wallets get the payout.
 
 When adding a package, use `npx expo install <package>` (not `npm install`) so the
 version matches Expo SDK 58.
