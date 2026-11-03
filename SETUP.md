@@ -32,6 +32,21 @@ field there, tell the team before you push.
 
 Close and reopen Terminal after installing, so it finds the new tools.
 
+### Sign in to GitHub (once per Mac)
+
+The GitHub CLI is the easiest way. It avoids password and token problems.
+
+1. Install it from [cli.github.com](https://cli.github.com) (or `brew install gh` if you have Homebrew).
+2. In Terminal run `gh auth login` and choose **GitHub.com → HTTPS → Yes → Login with a
+   web browser**, then enter the code it shows.
+3. Tell Git who you are, using the email on your GitHub account:
+   ```bash
+   git config --global user.name "Your Name"
+   git config --global user.email "your-github-email@example.com"
+   ```
+
+You also need to be a collaborator on the repo. Accept the invite email from GitHub first.
+
 ## 2. Download the project (once per Mac)
 
 ```bash
