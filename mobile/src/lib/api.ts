@@ -98,16 +98,51 @@ export interface Transaction {
   created_at: string;
 }
 
+/** What sign-up and log-in return. */
+export interface Session {
+  token: string;
+  user: User;
+}
+
+/** An error from the backend, with its HTTP status (401 = not logged in). */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+// The logged-in user's token. AppContext sets it; every request sends it.
+let authToken: string | null = null;
+export function setAuthToken(token: string | null) {
+  authToken = token;
+}
+
+/** Turns FastAPI's error body into one readable sentence. */
+function errorMessage(err: { detail?: unknown }, status: number): string {
+  if (typeof err.detail === "string") return err.detail;
+  // 422 validation errors come as a list, e.g. [{ loc: ["body", "password"], msg: "..." }]
+  if (Array.isArray(err.detail) && err.detail[0]?.loc) {
+    const field = String(err.detail[0].loc[err.detail[0].loc.length - 1]).replace("_", " ");
+    if (field === "password") return "Password must be at least 8 characters.";
+    if (field === "username") return "Username must be 3–20 letters, numbers or _ (no spaces).";
+    return `Check the ${field}.`;
+  }
+  return `Request failed: ${status}`;
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
-    headers: { "Content-Type": "application/json" },
     ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    },
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    const detail = typeof err.detail === "string" ? err.detail : `Request failed: ${res.status}`;
-    throw new Error(detail);
+    throw new ApiError(errorMessage(err, res.status), res.status);
   }
+  if (res.status === 204) return undefined as T;
   return res.json();
 }
 
@@ -119,8 +154,13 @@ export const api = {
 
   getUsers: () => request<User[]>("/users"),
   getUser: (id: number) => request<User>(`/users/${id}`),
-  signUp: (username: string, displayName: string) =>
-    post<User>("/users", { username, display_name: displayName }),
+
+  // Accounts
+  signUp: (username: string, displayName: string, password: string) =>
+    post<Session>("/auth/signup", { username, display_name: displayName, password }),
+  logIn: (username: string, password: string) => post<Session>("/auth/login", { username, password }),
+  logOut: () => post<void>("/auth/logout", {}),
+  me: () => request<User>("/auth/me"),
 
   // Wallet + ledger
   getTransactions: (userId: number) => request<Transaction[]>(`/users/${userId}/transactions`),

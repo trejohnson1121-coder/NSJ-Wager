@@ -1,13 +1,13 @@
 import { router } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 
-import { Button, Card, Pill, Screen, Title, styles as ui } from "@/components/ui";
+import { Button, Card, Screen, Title, styles as ui } from "@/components/ui";
 import { useApp } from "@/lib/AppContext";
 import { money } from "@/lib/odds";
 import { colors } from "@/theme";
 
 export default function HomeScreen() {
-  const { user, bets, users, currentUserId, setCurrentUserId } = useApp();
+  const { user, bets, logOut } = useApp();
   const pending = bets.filter((b) => b.status === "pending").length;
 
   return (
@@ -37,24 +37,13 @@ export default function HomeScreen() {
         </Card>
       </View>
 
-      {/* Demo only: there's no log-in yet (issue #6), so this lets one phone act
-          as each test user, e.g. to join a friend's group bet. */}
-      {users.length > 1 && (
-        <Card>
-          <Text style={styles.cardTitle}>Playing as (demo)</Text>
-          <Text style={styles.cardBody}>Switch test users until log-in is built.</Text>
-          <View style={styles.pills}>
-            {users.map((u) => (
-              <Pill
-                key={u.id}
-                label={u.display_name}
-                active={u.id === currentUserId}
-                onPress={() => setCurrentUserId(u.id)}
-              />
-            ))}
-          </View>
-        </Card>
-      )}
+      <Card>
+        <Text style={styles.cardTitle}>Your account</Text>
+        <Text style={styles.cardBody}>
+          {user ? `Logged in as @${user.username}` : "Logged in"}
+        </Text>
+        <Button kind="secondary" label="Log out" onPress={() => void logOut()} />
+      </Card>
     </Screen>
   );
 }
@@ -67,5 +56,4 @@ const styles = StyleSheet.create({
   half: { flex: 1, gap: 8 },
   cardTitle: { fontSize: 17, fontWeight: "800", color: colors.text },
   cardBody: { color: colors.muted, fontSize: 13, marginBottom: 4 },
-  pills: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 6 },
 });

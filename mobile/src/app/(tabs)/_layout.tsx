@@ -1,7 +1,7 @@
 import FontAwesome from "@expo/vector-icons/FontAwesome";
-import { Tabs } from "expo-router";
+import { Redirect, Tabs } from "expo-router";
 import type { ComponentProps } from "react";
-import { Text, type ColorValue } from "react-native";
+import { ActivityIndicator, Text, View, type ColorValue } from "react-native";
 
 import { useApp } from "@/lib/AppContext";
 import { money } from "@/lib/odds";
@@ -26,7 +26,18 @@ function HeaderBalance() {
 }
 
 export default function TabsLayout() {
-  const { slip } = useApp();
+  const { slip, authReady, currentUserId } = useApp();
+
+  // Checking for a saved log-in: show a spinner instead of flashing the login page.
+  if (!authReady) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", backgroundColor: colors.navy }}>
+        <ActivityIndicator color={colors.white} />
+      </View>
+    );
+  }
+  // Not logged in: every tab goes to the login page.
+  if (!currentUserId) return <Redirect href="/login" />;
 
   return (
     <Tabs

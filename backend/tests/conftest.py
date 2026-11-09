@@ -37,3 +37,14 @@ def client(db_path):
 
     with TestClient(app) as c:  # runs startup, which creates tables + test users
         yield c
+
+
+@pytest.fixture
+def h(client):
+    """Log-in headers for the test users: h[1] = Joseph, h[2] = Shamar, h[3] = Navian."""
+    headers = {}
+    for user_id, username in ((1, "joseph"), (2, "shamar"), (3, "navian")):
+        r = client.post("/auth/login", json={"username": username, "password": db.TEST_PASSWORD})
+        assert r.status_code == 200, r.text
+        headers[user_id] = {"Authorization": f"Bearer {r.json()['token']}"}
+    return headers

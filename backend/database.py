@@ -47,8 +47,18 @@ CREATE TABLE IF NOT EXISTS users (
     id            INTEGER PRIMARY KEY,
     username      TEXT    NOT NULL UNIQUE,
     display_name  TEXT    NOT NULL,
-    created_at    TEXT    NOT NULL
+    created_at    TEXT    NOT NULL,
+    password_hash TEXT                    -- see auth.py; NULL = can't log in
 );
+
+-- Log-in sessions (see auth.py). Only a hash of each token is stored.
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash    TEXT    PRIMARY KEY,
+    user_id       INTEGER NOT NULL REFERENCES users(id),
+    created_at    TEXT    NOT NULL,
+    expires_at    TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
 CREATE TABLE IF NOT EXISTS bets (
     id            INTEGER PRIMARY KEY,
@@ -215,11 +225,11 @@ def balance_cents(conn, user_id: int) -> int:
     return row["total"]
 
 
-def create_user(conn, username: str, display_name: str) -> int:
+def create_user(conn, username: str, display_name: str, password_hash: str | None = None) -> int:
     """New user + their fake starting money, recorded in the ledger."""
     cur = conn.execute(
-        "INSERT INTO users (username, display_name, created_at) VALUES (?, ?, ?)",
-        (username, display_name, now()),
+        "INSERT INTO users (username, display_name, created_at, password_hash) VALUES (?, ?, ?, ?)",
+        (username, display_name, now(), password_hash),
     )
     user_id = cur.lastrowid
     record(conn, user_id, "signup_bonus", STARTING_BALANCE_CENTS, note="Fake starting balance")
@@ -228,19 +238,44 @@ def create_user(conn, username: str, display_name: str) -> int:
 
 # ---------- Setup ----------
 
+# The three test users (joseph, shamar, navian) log in with this password.
+# Turn test users off on the real server with SEED_TEST_USERS=false (see SETUP.md).
+TEST_PASSWORD = "nsjwager123"
+
+
+def seed_test_users() -> bool:
+    return os.environ.get("SEED_TEST_USERS", "true").strip().lower() not in ("false", "0", "no")
+
+
 def init_db() -> None:
     """Creates the tables (if needed) and adds test data to an empty database."""
     conn = _connect()
     try:
         conn.executescript(SCHEMA)
+        # Databases made before log-in existed: add the password column.
+        columns = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
+        if "password_hash" not in columns:
+            conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
     finally:
         conn.close()
 
     with writing() as conn:
-        if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-            _seed(conn)
+        if seed_test_users():
+            if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+                _seed(conn)
+            _give_test_users_a_password(conn)
         if conn.execute("SELECT COUNT(*) FROM games").fetchone()[0] == 0:
             _seed_sample_games(conn)
+
+
+def _give_test_users_a_password(conn) -> None:
+    """Test users from before log-in existed get TEST_PASSWORD, so they can still log in."""
+    from auth import hash_password
+
+    for row in conn.execute(
+        "SELECT id FROM users WHERE password_hash IS NULL AND username IN ('joseph', 'shamar', 'navian')"
+    ).fetchall():
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(TEST_PASSWORD), row["id"]))
 
 
 def _seed(conn) -> None:

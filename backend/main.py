@@ -22,7 +22,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware
 
 import database as db  # noqa: E402
-from routers import bets, games, group_bets, users, wallet  # noqa: E402
+from routers import auth, bets, games, group_bets, users, wallet  # noqa: E402
 
 
 @asynccontextmanager
@@ -46,6 +46,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(wallet.router)
 app.include_router(bets.router)

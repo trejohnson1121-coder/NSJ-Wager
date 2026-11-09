@@ -2,15 +2,13 @@
 // group bets, and the bet slip. Screens call useApp() to read it or change it.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { API_URL, api, type Bet, type GroupBet, type Transaction, type User } from "./api";
+import { API_URL, ApiError, api, setAuthToken, type Bet, type GroupBet, type Transaction, type User } from "./api";
 import { toGames, type Game } from "./data";
 import { americanToDecimal, combineDecimalOdds } from "./odds";
+import { loadToken, saveToken } from "./session";
 
-// There's no login yet, so the app acts as one of the test users from the
-// backend: 1 = Joseph, 2 = Shamar, 3 = Navian. The demo switcher on the Home
-// screen changes this, so a second person can join a group bet. Sign-up and
-// log-in (issue #6) will replace it.
-export const DEFAULT_USER_ID = 1;
+// Who is using the app comes from log-in (screens: src/app/login.tsx).
+// The token is saved on the device (session.ts) and sent with every request (api.ts).
 
 /** One pick on the bet slip. */
 export type Selection = {
@@ -33,8 +31,13 @@ export type NewGroupBet = {
 };
 
 type AppState = {
+  /** The logged-in user's id, or 0 when nobody is logged in. */
   currentUserId: number;
-  setCurrentUserId: (id: number) => void;
+  /** False until we've checked for a saved log-in, so screens don't flash the login page. */
+  authReady: boolean;
+  logIn: (username: string, password: string) => Promise<void>;
+  signUp: (username: string, displayName: string, password: string) => Promise<void>;
+  logOut: () => Promise<void>;
   users: User[];
   user: User | null;
   bets: Bet[];
@@ -77,7 +80,7 @@ type Loaded =
       users: User[];
       games: Game[];
     }
-  | { ok: false };
+  | { ok: false; loggedOut: boolean };
 
 /** Fetches everything the screens need for one user, in parallel. */
 async function loadAll(userId: number): Promise<Loaded> {
@@ -91,13 +94,15 @@ async function loadAll(userId: number): Promise<Loaded> {
       api.getGames(),
     ]);
     return { ok: true, user, bets, transactions, groupBets, users, games: toGames(apiGames) };
-  } catch {
-    return { ok: false };
+  } catch (err) {
+    // 401 = the saved log-in expired or was logged out somewhere else.
+    return { ok: false, loggedOut: err instanceof ApiError && err.status === 401 };
   }
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [currentUserId, setUserId] = useState(DEFAULT_USER_ID);
+  const [currentUserId, setUserId] = useState(0);
+  const [authReady, setAuthReady] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
   const [user, setUser] = useState<User | null>(null);
   const [bets, setBets] = useState<Bet[]>([]);
@@ -107,6 +112,64 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [backendError, setBackendError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [slip, setSlip] = useState<Selection[]>([]);
+
+  // Forgets the log-in and everything that belonged to it.
+  const clearSession = useCallback(async () => {
+    setAuthToken(null);
+    await saveToken(null);
+    setUserId(0);
+    setUser(null);
+    setBets([]);
+    setTransactions([]);
+    setGroupBets([]);
+    setSlip([]);
+  }, []);
+
+  // On start: is there a saved log-in, and does the backend still accept it?
+  useEffect(() => {
+    (async () => {
+      const token = await loadToken();
+      if (token) {
+        setAuthToken(token);
+        try {
+          setUserId((await api.me()).id);
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) await saveToken(null);
+          setAuthToken(null); // backend unreachable or token rejected: show the login screen
+        }
+      }
+      setAuthReady(true);
+    })();
+  }, []);
+
+  const startSession = useCallback(async (token: string, id: number) => {
+    setAuthToken(token);
+    await saveToken(token);
+    setSlip([]);
+    setLoading(true);
+    setUserId(id);
+  }, []);
+
+  const logIn = useCallback(
+    async (username: string, password: string) => {
+      const s = await api.logIn(username, password);
+      await startSession(s.token, s.user.id);
+    },
+    [startSession],
+  );
+
+  const signUp = useCallback(
+    async (username: string, displayName: string, password: string) => {
+      const s = await api.signUp(username, displayName, password);
+      await startSession(s.token, s.user.id);
+    },
+    [startSession],
+  );
+
+  const logOut = useCallback(async () => {
+    await api.logOut().catch(() => undefined); // log out locally even if the backend is down
+    await clearSession();
+  }, [clearSession]);
 
   // Puts freshly loaded data into state.
   const apply = useCallback((r: Loaded) => {
@@ -118,19 +181,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setUsers(r.users);
       setGames(r.games);
       setBackendError(null);
+    } else if (r.loggedOut) {
+      void clearSession();
     } else {
       setBackendError(backendDownMessage());
     }
     setLoading(false);
-  }, []);
+  }, [clearSession]);
 
   // Reloads after placing a bet, depositing, joining a group, etc.
-  const refresh = useCallback(async () => apply(await loadAll(currentUserId)), [apply, currentUserId]);
+  const refresh = useCallback(async () => {
+    if (currentUserId) apply(await loadAll(currentUserId));
+  }, [apply, currentUserId]);
 
-  // Load when the app opens and whenever the (demo) user changes. `cancelled`
-  // drops a slow response for the previous user, so their data never shows up
-  // after switching.
+  // Load after logging in. `cancelled` drops a slow response for a previous
+  // user, so their data never shows up for the next person.
   useEffect(() => {
+    if (!currentUserId) return;
     let cancelled = false;
     loadAll(currentUserId).then((r) => {
       if (!cancelled) apply(r);
@@ -139,13 +206,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [apply, currentUserId]);
-
-  // Switching users (demo) starts a fresh bet slip, so one person's picks
-  // never get placed as another person's bet.
-  const setCurrentUserId = useCallback((id: number) => {
-    setSlip([]);
-    setUserId(id);
-  }, []);
 
   // One pick per game/prop: tapping the same pick removes it,
   // tapping the other side of the same game swaps it in.
@@ -243,13 +303,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(
     () => ({
-      currentUserId, setCurrentUserId, users,
+      currentUserId, authReady, logIn, signUp, logOut, users,
       user, bets, transactions, groupBets, games, backendError, loading, refresh,
       slip, toggleSelection, removeSelection, clearSlip, isSelected, slipDecimalOdds,
       placeBet, settleBet, deposit, withdraw,
       createGroupBet, joinGroupBet, settleGroupBet,
     }),
-    [currentUserId, setCurrentUserId, users, user, bets, transactions, groupBets, games, backendError,
+    [currentUserId, authReady, logIn, signUp, logOut, users, user, bets, transactions, groupBets, games, backendError,
      loading, refresh, slip, toggleSelection, removeSelection, clearSlip, isSelected,
      slipDecimalOdds, placeBet, settleBet, deposit, withdraw, createGroupBet, joinGroupBet,
      settleGroupBet],

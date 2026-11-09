@@ -20,6 +20,25 @@ class User(UserCreate):
     balance: float = 100.0  # fake starting balance for testing
 
 
+# ---------- Accounts (auth.py, routers/auth.py) ----------
+class SignUp(BaseModel):
+    username: str = Field(min_length=3, max_length=20, pattern=r"^[A-Za-z0-9_]+$",
+                          examples=["joseph"], description="Letters, numbers and _ only")
+    display_name: str = Field(min_length=1, max_length=40, examples=["Joseph"])
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LogIn(BaseModel):
+    username: str
+    password: str
+
+
+class Session(BaseModel):
+    """What sign-up and log-in send back. The app sends `token` as `Authorization: Bearer <token>`."""
+    token: str
+    user: User
+
+
 # ---------- Bets ----------
 class BetCreate(BaseModel):
     """What the app sends when someone places a bet."""
