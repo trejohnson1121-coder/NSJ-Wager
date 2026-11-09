@@ -177,6 +177,58 @@ everyone join one phone's hotspot.
 
 ---
 
+## Putting it online (website + installable app)
+
+The **website is the Expo app** (`mobile/`) built for the browser, so the phone app
+and the website are one codebase. `frontend/` stays as the old backup.
+
+### 1. Backend (Railway or Render, not Vercel)
+
+The database is a SQLite **file**, and Vercel has no permanent disk, so every bet and
+balance would be lost. Use a host with a persistent volume:
+
+1. New project from this GitHub repo, **root directory `backend`**.
+2. Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
+3. Add a **volume** mounted at `/data`.
+4. Environment variables:
+
+| Variable | Value |
+|---|---|
+| `NSJ_DB_PATH` | `/data/nsj_wager.db` |
+| `ADMIN_KEY` | a long random secret: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `ODDS_API_KEY` | your Odds API key |
+| `ALLOWED_ORIGINS` | your website address, e.g. `https://nsj-wager.vercel.app` (add it after step 2) |
+
+Check it: `https://YOUR-BACKEND/health` → `{"status":"ok"}`.
+
+**Admin-only endpoints.** With `ADMIN_KEY` set, settling bets and `POST /games/refresh`
+need the header `X-Admin-Key: <key>`; everyone else gets 403. Keep the key out of the
+app and out of GitHub. The "Demo: Mark Won / Mark Lost" buttons only appear while
+developing (`npx expo start`), not on the live site. On your Mac, `ADMIN_KEY` is empty,
+so they keep working.
+
+### 2. Website (Vercel)
+
+1. vercel.com → **Add New → Project** → this repo. Set **Root Directory** to `mobile`
+   (ignore the backend/frontend suggestions). `mobile/vercel.json` sets the build.
+2. Environment variable: `EXPO_PUBLIC_API_URL` = your backend's `https://` address.
+3. Deploy. The address is baked in at build time, so if you change it, **Redeploy**.
+
+Every push to `main` updates the live site. Other branches get preview links.
+
+### 3. Install it like an app
+
+- **iPhone:** open the site in Safari → Share → **Add to Home Screen**.
+- **Android:** open it in Chrome → ⋮ → **Install app**.
+
+Icons and the install settings are in `mobile/public/` (`manifest.json`, `icon-*.png`,
+`apple-touch-icon.png`, `index.html`).
+
+**Still to do before sharing widely:** there is no login yet, so anyone can act as any
+user.
+
+---
+
 ## Every day: the Git workflow
 
 ```bash

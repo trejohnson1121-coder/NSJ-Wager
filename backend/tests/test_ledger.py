@@ -123,3 +123,35 @@ def test_frontend_contract_still_works(client):
     bets = client.get("/bets?user_id=1").json()
     assert bets[0]["pick"] == "Panthers" and bets[0]["amount"] == 10 and bets[0]["odds"] == 2.1
     assert client.get("/group-bets").json()[0]["members"] == [1, 2, 3]
+
+
+# ---------- Admin-only endpoints (admin.py) ----------
+
+def _pending_bet(client):
+    return client.post("/bets", json={
+        "user_id": 2, "game": "A vs B", "sport": "NBA", "pick": "A", "amount": 5, "odds": 2.0,
+    }).json()
+
+
+def test_settle_is_open_when_no_admin_key_is_set(client, monkeypatch):
+    monkeypatch.delenv("ADMIN_KEY", raising=False)
+    bet = _pending_bet(client)
+    assert client.post(f"/bets/{bet['id']}/settle", json={"status": "won"}).status_code == 200
+
+
+def test_admin_key_locks_settling_and_refresh(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "s3cret")
+    bet = _pending_bet(client)
+    url = f"/bets/{bet['id']}/settle"
+
+    assert client.post(url, json={"status": "won"}).status_code == 403
+    assert client.post(url, json={"status": "won"}, headers={"X-Admin-Key": "wrong"}).status_code == 403
+    assert client.post("/group-bets/1/settle", json={"status": "won"}).status_code == 403
+    assert client.post("/games/refresh").status_code == 403
+    # Nothing was paid out by the refused calls.
+    assert client.get(f"/bets/{bet['id']}").json()["status"] == "pending"
+
+    ok = client.post(url, json={"status": "won"}, headers={"X-Admin-Key": "s3cret"})
+    assert ok.status_code == 200 and ok.json()["status"] == "won"
+    # Ordinary endpoints still work without the key.
+    assert client.get("/games").status_code == 200

@@ -11,6 +11,7 @@ back to the test users.
 
 Real games and odds: put ODDS_API_KEY=... in backend/.env (see odds_feed.py).
 """
+import os
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -32,11 +33,15 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="NSJ Wager API", version="0.2.0", lifespan=lifespan)
 
-# Lets the mobile app (and browsers during development) call this API.
-# Tighten allow_origins before going to production.
+# Which websites may call this API from a browser. Locally that's everything ("*").
+# When deployed, set ALLOWED_ORIGINS to your website's address(es), comma-separated:
+#   ALLOWED_ORIGINS=https://nsj-wager.vercel.app
+# (The phone apps aren't browsers, so this doesn't affect them.)
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()] or ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )

@@ -48,8 +48,9 @@ export default function MyBetsScreen() {
               />
             </View>
 
-            {/* No real game results yet, so these test what happens when a bet settles. */}
-            {bet.status === "pending" && (
+            {/* No real game results yet, so these test what happens when a bet settles.
+                Only shown while developing (__DEV__): on the live site settling is admin-only. */}
+            {__DEV__ && bet.status === "pending" && (
               <View style={styles.demo}>
                 <Text style={{ color: colors.muted, fontSize: 12 }}>Demo:</Text>
                 <Button kind="small" label="Mark Won" onPress={() => void settleBet(bet.id, "won")} />
