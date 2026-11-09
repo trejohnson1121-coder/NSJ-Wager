@@ -1,9 +1,8 @@
-import sqlite3
-
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 import database as db
-from models import Transaction, User, UserCreate
+from auth import current_user_id, must_be
+from models import Transaction, User
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -39,20 +38,13 @@ def get_user(user_id: int):
         return load_user(conn, user_id)
 
 
-@router.post("", response_model=User, status_code=201)
-def create_user(data: UserCreate):
-    """Sign up. New users get the fake starting balance as a ledger row."""
-    try:
-        with db.writing() as conn:
-            user_id = db.create_user(conn, data.username.strip().lower(), data.display_name.strip())
-            return load_user(conn, user_id)
-    except sqlite3.IntegrityError:
-        raise HTTPException(409, "Username already taken")
+# Sign-up moved to POST /auth/signup (routers/auth.py), which also sets a password.
 
 
 @router.get("/{user_id}/transactions", response_model=list[Transaction])
-def list_transactions(user_id: int):
-    """The user's full ledger, newest first. Adding up every amount gives their balance."""
+def list_transactions(user_id: int, me: int = Depends(current_user_id)):
+    """Your full ledger, newest first (log-in required, your own only). Adding up every amount gives the balance."""
+    must_be(user_id, me)
     with db.reading() as conn:
         load_user(conn, user_id)  # 404 if the user doesn't exist
         rows = conn.execute(

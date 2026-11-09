@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import database as db
 from admin import require_admin
+from auth import current_user_id, must_be
 from models import GroupBet, GroupBetCreate, JoinGroupBet, SettleBet
 
 router = APIRouter(prefix="/group-bets", tags=["group-bets"])
@@ -56,8 +57,9 @@ def get_group_bet(group_id: int):
 
 
 @router.post("", response_model=GroupBet, status_code=201)
-def create_group_bet(data: GroupBetCreate):
-    """Creates the group bet. The creator joins automatically and pays the buy-in."""
+def create_group_bet(data: GroupBetCreate, me: int = Depends(current_user_id)):
+    """Log-in required. Creates the group bet. The creator joins automatically and pays the buy-in."""
+    must_be(data.creator_id, me)
     buy_in = db.to_cents(data.buy_in)
     with db.writing() as conn:
         if not conn.execute("SELECT 1 FROM users WHERE id = ?", (data.creator_id,)).fetchone():
@@ -73,7 +75,9 @@ def create_group_bet(data: GroupBetCreate):
 
 
 @router.post("/{group_id}/join", response_model=GroupBet)
-def join_group_bet(group_id: int, data: JoinGroupBet):
+def join_group_bet(group_id: int, data: JoinGroupBet, me: int = Depends(current_user_id)):
+    """Log-in required; you can only join yourself."""
+    must_be(data.user_id, me)
     with db.writing() as conn:
         group = load_group(conn, group_id)
         if group.status != "pending":

@@ -14,7 +14,11 @@ def balance(client, user_id):
 
 
 def ledger(client, user_id):
-    return client.get(f"/users/{user_id}/transactions").json()
+    # The ledger is private, so log in as that user to read it.
+    r = client.post("/auth/login", json={"username": ["", "joseph", "shamar", "navian"][user_id],
+                                         "password": db.TEST_PASSWORD})
+    token = r.json()["token"]
+    return client.get(f"/users/{user_id}/transactions", headers={"Authorization": f"Bearer {token}"}).json()
 
 
 def test_seed_balances_come_from_the_ledger(client):
@@ -26,27 +30,27 @@ def test_seed_balances_come_from_the_ledger(client):
         assert round(sum(t["amount"] for t in ledger(client, user_id)), 2) == balance(client, user_id)
 
 
-def test_placing_a_bet_records_the_stake(client):
+def test_placing_a_bet_records_the_stake(client, h):
     r = client.post("/bets", json={"user_id": 2, "game": "A vs B", "sport": "NBA",
-                                   "pick": "A", "amount": 10, "odds": 1.7143})
+                                   "pick": "A", "amount": 10, "odds": 1.7143}, headers=h[2])
     assert r.status_code == 201
     assert balance(client, 2) == 80
     newest = ledger(client, 2)[0]
     assert newest["type"] == "bet_stake" and newest["amount"] == -10 and newest["bet_id"] == r.json()["id"]
 
 
-def test_cannot_bet_more_than_balance_and_nothing_is_saved(client):
+def test_cannot_bet_more_than_balance_and_nothing_is_saved(client, h):
     before = len(ledger(client, 2))
     r = client.post("/bets", json={"user_id": 2, "game": "A vs B", "sport": "NBA",
-                                   "pick": "A", "amount": 500, "odds": 2})
+                                   "pick": "A", "amount": 500, "odds": 2}, headers=h[2])
     assert r.status_code == 400
     assert len(ledger(client, 2)) == before
     assert client.get("/bets?user_id=2").json() == []
 
 
-def test_winning_bet_pays_stake_times_odds_once(client):
+def test_winning_bet_pays_stake_times_odds_once(client, h):
     bet = client.post("/bets", json={"user_id": 2, "game": "A vs B", "sport": "NBA",
-                                     "pick": "A", "amount": 10, "odds": 1.7143}).json()
+                                     "pick": "A", "amount": 10, "odds": 1.7143}, headers=h[2]).json()
     assert client.post(f"/bets/{bet['id']}/settle", json={"status": "won"}).status_code == 200
     assert balance(client, 2) == 97.14          # 80 + 17.14
     again = client.post(f"/bets/{bet['id']}/settle", json={"status": "won"})
@@ -54,45 +58,50 @@ def test_winning_bet_pays_stake_times_odds_once(client):
     assert balance(client, 2) == 97.14
 
 
-def test_losing_bet_pays_nothing(client):
+def test_losing_bet_pays_nothing(client, h):
     bet = client.post("/bets", json={"user_id": 3, "game": "A vs B", "sport": "NBA",
-                                     "pick": "A", "amount": 10, "odds": 2}).json()
+                                     "pick": "A", "amount": 10, "odds": 2}, headers=h[3]).json()
     client.post(f"/bets/{bet['id']}/settle", json={"status": "lost"})
     assert balance(client, 3) == 80
 
 
-def test_deposit_and_withdraw(client):
-    assert client.post("/users/2/deposit", json={"amount": 25.5}).json()["balance"] == 115.5
-    assert client.post("/users/2/withdraw", json={"amount": 15.5}).json()["balance"] == 100
-    assert client.post("/users/2/withdraw", json={"amount": 1000}).status_code == 400
-    assert client.post("/users/2/deposit", json={"amount": -5}).status_code == 422
+def test_deposit_and_withdraw(client, h):
+    assert client.post("/users/2/deposit", json={"amount": 25.5}, headers=h[2]).json()["balance"] == 115.5
+    assert client.post("/users/2/withdraw", json={"amount": 15.5}, headers=h[2]).json()["balance"] == 100
+    assert client.post("/users/2/withdraw", json={"amount": 1000}, headers=h[2]).status_code == 400
+    assert client.post("/users/2/deposit", json={"amount": -5}, headers=h[2]).status_code == 422
     types = [t["type"] for t in ledger(client, 2)[:2]]
     assert types == ["withdrawal", "deposit"]
 
 
-def test_cents_add_up_exactly(client):
+def test_cents_add_up_exactly(client, h):
     for _ in range(3):
-        client.post("/users/2/deposit", json={"amount": 0.1})
+        client.post("/users/2/deposit", json={"amount": 0.1}, headers=h[2])
     assert balance(client, 2) == 90.3  # floats alone would give 90.30000000000001
 
 
 def test_sign_up_gives_starting_balance(client):
-    r = client.post("/users", json={"username": "Tester", "display_name": "Test User"})
-    assert r.status_code == 201 and r.json()["balance"] == 100 and r.json()["username"] == "tester"
-    assert client.post("/users", json={"username": "tester", "display_name": "x"}).status_code == 409
+    r = client.post("/auth/signup", json={"username": "Tester", "display_name": "Test User",
+                                          "password": "longenough"})
+    assert r.status_code == 201
+    user = r.json()["user"]
+    assert user["balance"] == 100 and user["username"] == "tester"
+    again = client.post("/auth/signup", json={"username": "tester", "display_name": "x", "password": "longenough"})
+    assert again.status_code == 409
 
 
-def test_group_bet_flow(client):
+def test_group_bet_flow(client, h):
     g = client.post("/group-bets", json={"name": "Friday", "creator_id": 2, "game": "A vs B",
-                                         "sport": "NFL", "pick": "A", "odds": 2.5, "buy_in": 10}).json()
+                                         "sport": "NFL", "pick": "A", "odds": 2.5, "buy_in": 10},
+                    headers=h[2]).json()
     assert g["members"] == [2] and g["total_amount"] == 10
-    g = client.post(f"/group-bets/{g['id']}/join", json={"user_id": 3}).json()
+    g = client.post(f"/group-bets/{g['id']}/join", json={"user_id": 3}, headers=h[3]).json()
     assert g["members"] == [2, 3] and g["total_amount"] == 20
-    assert client.post(f"/group-bets/{g['id']}/join", json={"user_id": 3}).status_code == 409
+    assert client.post(f"/group-bets/{g['id']}/join", json={"user_id": 3}, headers=h[3]).status_code == 409
     client.post(f"/group-bets/{g['id']}/settle", json={"status": "won"})
     assert balance(client, 2) == 105   # 90 - 10 + 25
     assert balance(client, 3) == 105
-    assert client.post(f"/group-bets/{g['id']}/join", json={"user_id": 1}).status_code == 400
+    assert client.post(f"/group-bets/{g['id']}/join", json={"user_id": 1}, headers=h[1]).status_code == 400
 
 
 def test_ledger_rows_cannot_be_changed_or_deleted(client, db_path):
@@ -109,7 +118,8 @@ def test_data_survives_a_restart(db_path):
     from main import app
 
     with TestClient(app) as c:
-        c.post("/users/2/deposit", json={"amount": 50})
+        token = c.post("/auth/login", json={"username": "shamar", "password": db.TEST_PASSWORD}).json()["token"]
+        c.post("/users/2/deposit", json={"amount": 50}, headers={"Authorization": f"Bearer {token}"})
     with TestClient(app) as c:          # "restart" the server on the same database file
         assert balance(c, 2) == 140
         assert len(c.get("/users").json()) == 3   # test data isn't added twice
@@ -127,21 +137,21 @@ def test_frontend_contract_still_works(client):
 
 # ---------- Admin-only endpoints (admin.py) ----------
 
-def _pending_bet(client):
+def _pending_bet(client, h):
     return client.post("/bets", json={
         "user_id": 2, "game": "A vs B", "sport": "NBA", "pick": "A", "amount": 5, "odds": 2.0,
-    }).json()
+    }, headers=h[2]).json()
 
 
-def test_settle_is_open_when_no_admin_key_is_set(client, monkeypatch):
+def test_settle_is_open_when_no_admin_key_is_set(client, h, monkeypatch):
     monkeypatch.delenv("ADMIN_KEY", raising=False)
-    bet = _pending_bet(client)
+    bet = _pending_bet(client, h)
     assert client.post(f"/bets/{bet['id']}/settle", json={"status": "won"}).status_code == 200
 
 
-def test_admin_key_locks_settling_and_refresh(client, monkeypatch):
+def test_admin_key_locks_settling_and_refresh(client, h, monkeypatch):
     monkeypatch.setenv("ADMIN_KEY", "s3cret")
-    bet = _pending_bet(client)
+    bet = _pending_bet(client, h)
     url = f"/bets/{bet['id']}/settle"
 
     assert client.post(url, json={"status": "won"}).status_code == 403

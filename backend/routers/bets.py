@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import database as db
 from admin import require_admin
+from auth import current_user_id, must_be
 from models import Bet, BetCreate, SettleBet
 
 router = APIRouter(prefix="/bets", tags=["bets"])
@@ -36,8 +37,9 @@ def get_bet(bet_id: int):
 
 
 @router.post("", response_model=Bet, status_code=201)
-def place_bet(data: BetCreate):
-    """Saves the bet and takes the stake out of the balance, as one all-or-nothing step."""
+def place_bet(data: BetCreate, me: int = Depends(current_user_id)):
+    """Log-in required. Saves the bet and takes the stake out of the balance, as one all-or-nothing step."""
+    must_be(data.user_id, me)
     stake = db.to_cents(data.amount)
     with db.writing() as conn:
         if not conn.execute("SELECT 1 FROM users WHERE id = ?", (data.user_id,)).fetchone():

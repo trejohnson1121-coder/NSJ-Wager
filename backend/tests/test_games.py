@@ -177,9 +177,9 @@ def test_status_reports_credits_left(client, feed):
     assert status["recent_calls"][0]["credits_remaining"] == 480
 
 
-def test_bets_still_work_with_real_games(client, feed):
+def test_bets_still_work_with_real_games(client, feed, h):
     game = client.get("/games").json()[0]
     r = client.post("/bets", json={"user_id": 2, "game": f"{game['away_team']} vs. {game['home_team']}",
                                    "sport": game["league"], "pick": game["away_team"],
-                                   "amount": 10, "odds": 1.7143})
+                                   "amount": 10, "odds": 1.7143}, headers=h[2])
     assert r.status_code == 201

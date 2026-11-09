@@ -84,6 +84,10 @@ The first start creates `backend/nsj_wager.db` with three test users:
 
 (Everyone gets a $100 sign-up bonus; the seeded sample bet and group bet bring it down.)
 
+**Logging in:** the app opens on a log-in page. Use username `joseph`, `shamar` or `navian`
+with the password **`nsjwager123`**, or tap **Create account** to make a new one.
+Your log-in is remembered until you tap **Log out** on Home (or after 30 days).
+
 **Reset the database:** stop the server (Ctrl+C), run `rm nsj_wager.db`, start it again.
 The database file is never committed (it's in `.gitignore`) — everyone has their own.
 
@@ -198,6 +202,7 @@ balance would be lost. Use a host with a persistent volume:
 | `ADMIN_KEY` | a long random secret: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `ODDS_API_KEY` | your Odds API key |
 | `ALLOWED_ORIGINS` | your website address, e.g. `https://nsj-wager.vercel.app` (add it after step 2) |
+| `SEED_TEST_USERS` | `false`, so the public server has no joseph/shamar/navian with the shared test password |
 
 Check it: `https://YOUR-BACKEND/health` → `{"status":"ok"}`.
 
@@ -224,8 +229,10 @@ Every push to `main` updates the live site. Other branches get preview links.
 Icons and the install settings are in `mobile/public/` (`manifest.json`, `icon-*.png`,
 `apple-touch-icon.png`, `index.html`).
 
-**Still to do before sharing widely:** there is no login yet, so anyone can act as any
-user.
+**Accounts.** People create their own account on the log-in page. Passwords are stored
+only as scrypt hashes, and the app sends a log-in token with every request. Placing bets,
+deposits/withdrawals, group bets and the Wallet ledger only work for your own account
+(`backend/auth.py`, `backend/routers/auth.py`).
 
 ---
 
@@ -264,3 +271,5 @@ Never commit `venv/`, `node_modules/`, `.env` or `*.db` — `.gitignore` already
 | Sports tab still says "Sample odds" after adding a key | Restart the backend, then check <http://localhost:8000/games/status> for the error (e.g. "HTTP 401 API key is not valid") |
 | `ModuleNotFoundError: No module named 'dotenv'` | `pip install -r requirements.txt` again (a new package was added) |
 | A new database column doesn't appear | Existing database files keep their old tables. Delete `nsj_wager.db` and restart |
+| "Wrong username or password" for a test user | Password is `nsjwager123`. Still failing? Delete `nsj_wager.db` and restart the backend |
+| "Please log in" errors from `/docs` | Call `POST /auth/login` first, copy the `token`, and send it as `Authorization: Bearer <token>` |

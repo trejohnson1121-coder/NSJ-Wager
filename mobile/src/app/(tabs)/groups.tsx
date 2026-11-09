@@ -23,7 +23,7 @@ const STATUS_COLORS = {
 export default function GroupsScreen() {
   const { groupBets, users, currentUserId, user, games, createGroupBet, joinGroupBet, settleGroupBet } = useApp();
   const [creating, setCreating] = useState(false);
-  // A message belongs to the user who caused it, so switching users (demo) hides it.
+  // A message belongs to the user who caused it, so logging out and in as someone else hides it.
   const [message, setMessage] = useState<{ ok: boolean; text: string; userId: number } | null>(null);
 
   const nameOf = (id: number) =>
