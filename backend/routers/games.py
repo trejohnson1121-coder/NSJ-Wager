@@ -1,8 +1,9 @@
 """Games and odds for the app. Real ones come from the sports data feed (odds_feed.py)."""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 import database as db
 import odds_feed
+from admin import require_admin
 from models import Game
 
 router = APIRouter(prefix="/games", tags=["games"])
@@ -43,9 +44,9 @@ def list_games(league: str | None = None, include_started: bool = False):
     return [to_game(r) for r in rows]
 
 
-@router.post("/refresh")
+@router.post("/refresh", dependencies=[Depends(require_admin)])
 def refresh_games():
-    """Fetches from the feed right now, even if the saved data is fresh. Uses credits."""
+    """Admin only (see admin.py). Fetches from the feed right now, even if the saved data is fresh. Uses credits."""
     return odds_feed.refresh(force=True)
 
 

@@ -2,9 +2,10 @@
 Group bets: friends each put in the same buy-in on one pick.
 If it wins, every member gets buy-in x odds back. Every dollar is a ledger row.
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 import database as db
+from admin import require_admin
 from models import GroupBet, GroupBetCreate, JoinGroupBet, SettleBet
 
 router = APIRouter(prefix="/group-bets", tags=["group-bets"])
@@ -83,9 +84,9 @@ def join_group_bet(group_id: int, data: JoinGroupBet):
         return load_group(conn, group_id)
 
 
-@router.post("/{group_id}/settle", response_model=GroupBet)
+@router.post("/{group_id}/settle", response_model=GroupBet, dependencies=[Depends(require_admin)])
 def settle_group_bet(group_id: int, data: SettleBet):
-    """Won: every member gets buy-in x odds as a ledger row. Lost: nobody gets anything back."""
+    """Admin only (see admin.py). Won: every member gets buy-in x odds as a ledger row. Lost: nobody gets anything back."""
     with db.writing() as conn:
         group = load_group(conn, group_id)
         if group.status != "pending":

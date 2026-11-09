@@ -156,8 +156,9 @@ function GroupCard({
         </View>
       )}
 
-      {/* No real game results yet, so these test what happens when a group bet settles. */}
-      {g.status === "pending" && (
+      {/* No real game results yet, so these test what happens when a group bet settles.
+          Only shown while developing (__DEV__): on the live site settling is admin-only. */}
+      {__DEV__ && g.status === "pending" && (
         <View style={styles.demo}>
           <Text style={{ color: colors.muted, fontSize: 12 }}>Demo:</Text>
           <Button kind="small" label="Mark Won" onPress={() => onSettle("won")} />

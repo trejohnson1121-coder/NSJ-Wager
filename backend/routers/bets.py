@@ -1,6 +1,7 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 import database as db
+from admin import require_admin
 from models import Bet, BetCreate, SettleBet
 
 router = APIRouter(prefix="/bets", tags=["bets"])
@@ -54,9 +55,9 @@ def place_bet(data: BetCreate):
     return to_bet(row)
 
 
-@router.post("/{bet_id}/settle", response_model=Bet)
+@router.post("/{bet_id}/settle", response_model=Bet, dependencies=[Depends(require_admin)])
 def settle_bet(bet_id: int, data: SettleBet):
-    """Mark a bet won or lost. Winners get stake x odds back as a ledger row."""
+    """Admin only (see admin.py). Mark a bet won or lost. Winners get stake x odds back as a ledger row."""
     with db.writing() as conn:
         bet = conn.execute("SELECT * FROM bets WHERE id = ?", (bet_id,)).fetchone()
         if not bet:

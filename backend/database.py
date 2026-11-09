@@ -24,8 +24,8 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-DB_PATH = os.environ.get(
-    "NSJ_DB_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "nsj_wager.db")
+DB_PATH = os.environ.get("NSJ_DB_PATH") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "nsj_wager.db"
 )
 
 STARTING_BALANCE_CENTS = 100_00  # fake $100 every new user starts with
