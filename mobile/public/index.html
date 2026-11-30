@@ -6,6 +6,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
     <title>NSJ Wager</title>
     <meta name="description" content="NSJ Wager: sports betting with simulated money only. No real-money wagering." />
+    <meta name="robots" content="index, follow" />
+
+    <!-- How the link looks when shared (iMessage, Instagram, X, GroupMe, Google) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="NSJ Wager" />
+    <meta property="og:title" content="NSJ Wager: free sports betting with play money" />
+    <meta property="og:description" content="Bet on real NBA and NFL games with simulated money and group bets with friends. No real-money wagering." />
+    <meta property="og:image" content="/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
 
     <!-- Installable app (PWA): lets people "Add to Home Screen" / "Install app".
          The manifest and icons live in mobile/public/ and are copied into dist/ on build. -->
@@ -41,6 +50,16 @@
   <body>
     <noscript> You need to enable JavaScript to run this app. </noscript>
     <!-- The root element for your Expo app. -->
-    <div id="root"></div>
+    <!-- The text inside #root is what Google (and anyone without JavaScript) reads.
+         The app replaces it as soon as it loads, so users never see it for long. -->
+    <div id="root">
+      <main style="margin:auto;max-width:560px;padding:32px 20px;font-family:system-ui,sans-serif;color:#fff;background:#24113F;text-align:center">
+        <h1>NSJ Wager</h1>
+        <p>Free sports betting with simulated money. Bet on real NBA and NFL games with live odds,
+          track your bets and wallet, and make group bets with friends.</p>
+        <p><strong>Play money only. No real-money wagering. NSJ Wager is not a sportsbook.</strong></p>
+        <p>Built by Joseph, Shamar and Navian as a senior project at Elizabeth City State University.</p>
+      </main>
+    </div>
   </body>
 </html>
