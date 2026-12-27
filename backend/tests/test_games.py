@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+import database as db
 import odds_feed
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
@@ -58,26 +59,27 @@ def ids(games):
     return [g["id"] for g in games]
 
 
-# ---------- No API key: sample games ----------
+# ---------- No made-up games, ever ----------
 
-def test_without_a_key_the_app_gets_sample_games(client):
-    games = client.get("/games").json()
-    assert len(games) == 6
-    assert {g["source"] for g in games} == {"sample"}
-    assert games[0]["home_odds"] is not None and isinstance(games[0]["home_odds"], int)
-    assert games == sorted(games, key=lambda g: (g["commence_time"], g["id"]))  # soonest first
+def test_no_feeds_means_no_games(client):
+    assert client.get("/games").json() == []
+    assert client.get("/games/live").json() == []
     assert client.get("/games/status").json()["enabled"] is False
-    assert client.post("/games/refresh").json()["enabled"] is False  # nothing is called
 
 
-def test_league_filter(client):
-    nfl = client.get("/games?league=NFL").json()
-    assert len(nfl) == 2 and {g["league"] for g in nfl} == {"NFL"}
+def test_old_sample_games_are_deleted_on_startup(db_path):
+    db.init_db()
+    with db.writing() as conn:
+        conn.execute("INSERT INTO games (id, sport_key, league, home_team, away_team, commence_time, source)"
+                     " VALUES ('sample-1', 'basketball_nba', 'NBA', 'A', 'B', ?, 'sample')", (db.now(),))
+    db.init_db()
+    with db.reading() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM games").fetchone()[0] == 0
 
 
 # ---------- With a key: real games ----------
 
-def test_real_games_replace_the_samples(client, feed):
+def test_real_games_are_listed(client, feed):
     games = client.get("/games").json()
     assert {g["source"] for g in games} == {"live"}
     # soonest first; the game that already started isn't offered for betting
@@ -161,7 +163,7 @@ def test_feed_failure_keeps_serving_saved_games(client, monkeypatch):
     monkeypatch.setenv("ODDS_API_KEY", "bad-key")
     monkeypatch.setattr(odds_feed, "fetch_json", fake)
     games = client.get("/games").json()
-    assert len(games) == 6 and {g["source"] for g in games} == {"sample"}  # app still works
+    assert games == []  # the app still answers, and shows nothing rather than made-up games
     calls = len(fake.calls)
     client.get("/games")
     assert len(fake.calls) == calls  # waits 10 minutes before retrying a failed call
@@ -173,7 +175,7 @@ def test_status_reports_credits_left(client, feed):
     client.get("/games")
     status = client.get("/games/status").json()
     assert status["enabled"] is True
-    assert status["games"] == {"live": 3}
+    assert status["games"] == 3
     assert status["recent_calls"][0]["credits_remaining"] == 480
 
 

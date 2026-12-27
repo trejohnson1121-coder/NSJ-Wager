@@ -37,6 +37,16 @@ export interface GroupBet {
   status: BetStatus;
 }
 
+/** A real upcoming game. American odds. */
+export interface ApiGame {
+  id: string;
+  league: string;
+  home_team: string;
+  away_team: string;
+  home_odds: number | null;
+  away_odds: number | null;
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     headers: { "Content-Type": "application/json" },
@@ -51,6 +61,8 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
+
+  getGames: () => request<ApiGame[]>("/games"),
 
   getUsers: () => request<User[]>("/users"),
   getUser: (id: number) => request<User>(`/users/${id}`),

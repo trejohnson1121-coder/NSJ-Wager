@@ -22,7 +22,7 @@ The API still sends and receives dollars; the routers convert at the edges.
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 DB_PATH = os.environ.get("NSJ_DB_PATH") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "nsj_wager.db"
@@ -115,7 +115,8 @@ CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON transactions
 BEGIN SELECT RAISE(ABORT, 'ledger rows are permanent and cannot be deleted'); END;
 
 -- Real games, odds and scores from the sports data feed (see odds_feed.py).
--- Until an API key is set, this holds sample games (ids start with "sample-").
+-- Two feeds fill this table: ESPN (espn_feed.py: live scores, status, odds) and The Odds
+-- API (odds_feed.py: odds + the event id needed for player odds). Real games only.
 CREATE TABLE IF NOT EXISTS games (
     id                TEXT    PRIMARY KEY,        -- the feed's event id, e.g. "e912304de2b2ce35b473ce2ecd3d1502"
     sport_key         TEXT    NOT NULL,           -- the feed's sport, e.g. "basketball_nba"
@@ -131,7 +132,13 @@ CREATE TABLE IF NOT EXISTS games (
     home_score        INTEGER,
     away_score        INTEGER,
     scores_updated_at TEXT,
-    source            TEXT    NOT NULL DEFAULT 'live' CHECK (source IN ('live', 'sample'))
+    source            TEXT    NOT NULL DEFAULT 'live' CHECK (source IN ('live', 'sample')), -- always 'live' now
+    espn_id           TEXT,                       -- ESPN's event id
+    home_team_id      TEXT,                       -- ESPN's team ids, for rosters
+    away_team_id      TEXT,
+    state             TEXT,                       -- 'pre', 'in' (being played) or 'post'
+    status_detail     TEXT,                       -- e.g. "9:53 - 4th"
+    odds_event_id     TEXT                        -- The Odds API's event id, for player odds
 );
 CREATE INDEX IF NOT EXISTS idx_games_league ON games(league, commence_time);
 
@@ -147,11 +154,51 @@ CREATE TABLE IF NOT EXISTS feed_runs (
     error             TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_feed_runs_lookup ON feed_runs(sport_key, kind, fetched_at);
+
+-- Player odds we've fetched. The newest row per game is the cache; adding up today's
+-- credits is how the daily limit works (see props_for in odds_feed.py).
+CREATE TABLE IF NOT EXISTS prop_calls (
+    id                INTEGER PRIMARY KEY,
+    game_id           TEXT    NOT NULL,
+    fetched_at        TEXT    NOT NULL,
+    credits           INTEGER NOT NULL,
+    props             TEXT    NOT NULL            -- JSON list
+);
+CREATE INDEX IF NOT EXISTS idx_prop_calls_game ON prop_calls(game_id, id);
 """
 
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def utc_stamp(stamp) -> str | None:
+    """'2026-11-04T00:10:00Z' -> '2026-11-04T00:10:00+00:00', the one format we save."""
+    try:
+        parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _team_key(name: str) -> str:
+    """The feeds spell some teams differently, e.g. 'LA Clippers' / 'Los Angeles Clippers'."""
+    return "".join(c for c in name.lower().replace("los angeles", "la") if c.isalnum())
+
+
+def find_game(conn, sport_key: str, home: str, away: str, start: str) -> str | None:
+    """Finds a game another feed already saved: same teams, starting within 12 hours."""
+    begins = datetime.fromisoformat(start)
+    for row in conn.execute(
+        "SELECT id, home_team, away_team FROM games WHERE sport_key = ? AND commence_time BETWEEN ? AND ?",
+        (sport_key, (begins - timedelta(hours=12)).isoformat(timespec="seconds"),
+         (begins + timedelta(hours=12)).isoformat(timespec="seconds")),
+    ):
+        if (_team_key(row["home_team"]), _team_key(row["away_team"])) == (_team_key(home), _team_key(away)):
+            return row["id"]
+    return None
 
 
 def to_cents(dollars: float) -> int:
@@ -256,6 +303,12 @@ def init_db() -> None:
         columns = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
         if "password_hash" not in columns:
             conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+        # Databases made before live scores and players existed.
+        columns = [r["name"] for r in conn.execute("PRAGMA table_info(games)")]
+        for name in ("espn_id", "home_team_id", "away_team_id", "state", "status_detail", "odds_event_id"):
+            if name not in columns:
+                conn.execute(f"ALTER TABLE games ADD COLUMN {name} TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_games_espn ON games(espn_id)")
     finally:
         conn.close()
 
@@ -264,8 +317,8 @@ def init_db() -> None:
             if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
                 _seed(conn)
             _give_test_users_a_password(conn)
-        if conn.execute("SELECT COUNT(*) FROM games").fetchone()[0] == 0:
-            _seed_sample_games(conn)
+        # Older versions saved made-up games. Clear them out of existing databases.
+        conn.execute("DELETE FROM games WHERE source = 'sample'")
 
 
 def _give_test_users_a_password(conn) -> None:
@@ -279,55 +332,6 @@ def _give_test_users_a_password(conn) -> None:
 
 
 def _seed(conn) -> None:
-    """Same test data as the old in-memory version, but every dollar goes through the ledger."""
-    joseph = create_user(conn, "joseph", "Joseph")
-    shamar = create_user(conn, "shamar", "Shamar")
-    navian = create_user(conn, "navian", "Navian")
-
-    cur = conn.execute(
-        "INSERT INTO bets (user_id, game, sport, pick, amount_cents, odds, created_at)"
-        " VALUES (?, 'Panthers vs Falcons', 'NFL', 'Panthers', 1000, 2.1, ?)",
-        (joseph, now()),
-    )
-    record(conn, joseph, "bet_stake", -1000, bet_id=cur.lastrowid)
-
-    cur = conn.execute(
-        "INSERT INTO group_bets (name, creator_id, game, sport, pick, odds, buy_in_cents, created_at)"
-        " VALUES ('Sunday squad', ?, 'Panthers vs Falcons', 'NFL', 'Panthers', 2.1, 1000, ?)",
-        (joseph, now()),
-    )
-    group_id = cur.lastrowid
-    for member in (joseph, shamar, navian):
-        conn.execute(
-            "INSERT INTO group_bet_members (group_bet_id, user_id, joined_at) VALUES (?, ?, ?)",
-            (group_id, member, now()),
-        )
-        record(conn, member, "group_buy_in", -1000, group_bet_id=group_id)
-
-
-# Sample games so the app works before an API key is set. They're replaced by
-# real games the first time the feed returns data (odds_feed.py).
-SAMPLE_GAMES = [
-    # (league, sport_key, away, home, away_odds, home_odds, days from now)
-    ("NBA", "basketball_nba", "Boston Celtics", "Los Angeles Lakers", -140, 120, 1),
-    ("NBA", "basketball_nba", "Miami Heat", "Golden State Warriors", -110, -110, 1),
-    ("NFL", "americanfootball_nfl", "Philadelphia Eagles", "Dallas Cowboys", -155, 135, 3),
-    ("NFL", "americanfootball_nfl", "Buffalo Bills", "Kansas City Chiefs", 100, -120, 3),
-    ("MLB", "baseball_mlb", "Boston Red Sox", "New York Yankees", 105, -125, 2),
-    ("Soccer", "soccer_epl", "Arsenal", "Manchester City", 275, -110, 4),
-]
-
-
-def _seed_sample_games(conn) -> None:
-    from datetime import timedelta
-
-    start = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-    for i, (league, sport_key, away, home, away_odds, home_odds, days) in enumerate(SAMPLE_GAMES, start=1):
-        conn.execute(
-            "INSERT INTO games (id, sport_key, league, home_team, away_team, commence_time,"
-            " home_odds, away_odds, bookmaker, odds_updated_at, source)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Sample', ?, 'sample')",
-            (f"sample-{i}", sport_key, league, home, away,
-             (start + timedelta(days=days)).isoformat(timespec="seconds"),
-             home_odds, away_odds, now()),
-        )
+    """Three test accounts with the starting balance. No made-up bets or games."""
+    for username in ("joseph", "shamar", "navian"):
+        create_user(conn, username, username.capitalize())

@@ -106,7 +106,7 @@ class Transaction(BaseModel):
     created_at: str
 
 
-# ---------- Games (real data from the sports feed, or samples) ----------
+# ---------- Games (real data only: espn_feed.py and odds_feed.py) ----------
 class Game(BaseModel):
     """A game you can bet on. Odds are American (e.g. -140, +120), like the app shows."""
     id: str
@@ -122,4 +122,39 @@ class Game(BaseModel):
     completed: bool = False
     home_score: int | None = None
     away_score: int | None = None
-    source: Literal["live", "sample"] = "live"
+    source: Literal["live"] = "live"
+    state: Literal["pre", "in", "post"] = Field("pre", description="'in' = being played right now")
+    status_detail: str | None = Field(None, examples=["9:53 - 4th"])
+
+
+class Player(BaseModel):
+    id: str
+    name: str
+    position: str | None = None
+    jersey: str | None = None
+    headshot: str | None = Field(None, description="Photo address")
+    injury: str | None = Field(None, examples=["Out"])
+    stats: str | None = Field(None, description="Stats in this game, once it starts",
+                              examples=["24 PTS, 12 REB, 6 AST, 32 MIN"])
+
+
+class TeamPlayers(BaseModel):
+    side: Literal["home", "away"]
+    team: str
+    players: list[Player]
+
+
+class PlayerProp(BaseModel):
+    """A real sportsbook over/under on one player. Odds are American."""
+    id: str
+    player: str
+    stat: str = Field(examples=["Points"])
+    line: float
+    over_odds: int
+    under_odds: int
+    bookmaker: str
+
+
+class PlayerProps(BaseModel):
+    props: list[PlayerProp]
+    message: str | None = Field(None, description="Why the list is empty")

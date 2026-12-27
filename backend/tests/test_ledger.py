@@ -22,7 +22,7 @@ def ledger(client, user_id):
 
 
 def test_seed_balances_come_from_the_ledger(client):
-    # $100 sign-up bonus, minus the seeded $10 bet and $10 group buy-in for Joseph
+    # $100 sign-up bonus, minus the $10 bet from conftest.py and $10 group buy-in for Joseph
     assert balance(client, 1) == 80
     assert balance(client, 2) == 90
     assert balance(client, 3) == 90
@@ -121,7 +121,7 @@ def test_data_survives_a_restart(db_path):
         token = c.post("/auth/login", json={"username": "shamar", "password": db.TEST_PASSWORD}).json()["token"]
         c.post("/users/2/deposit", json={"amount": 50}, headers={"Authorization": f"Bearer {token}"})
     with TestClient(app) as c:          # "restart" the server on the same database file
-        assert balance(c, 2) == 140
+        assert balance(c, 2) == 150
         assert len(c.get("/users").json()) == 3   # test data isn't added twice
 
 

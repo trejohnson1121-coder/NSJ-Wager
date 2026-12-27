@@ -1,5 +1,8 @@
 """
-Real games, odds and scores from The Odds API (https://the-odds-api.com).
+Real odds, including PLAYER odds, from The Odds API (https://the-odds-api.com).
+
+Live scores, rosters and game odds also come free from ESPN (espn_feed.py). This feed
+adds the sportsbook lines on players, which ESPN doesn't have.
 
 How it works
 ------------
@@ -7,19 +10,23 @@ How it works
 2. GET /games calls refresh(). If the saved data is older than ODDS_REFRESH_HOURS
    (default 12), it fetches fresh odds and scores and saves them to the games table.
    Otherwise it serves what's already saved, so opening the app costs nothing.
-3. With no key, the app keeps using the sample games from database.py.
+3. With no key, games and odds still come from ESPN; player odds are switched off.
+4. GET /games/{id}/props calls props_for(), only when someone opens a game.
 
 Credits (free plan = 500 a month)
 ---------------------------------
 - Odds:   1 credit per sport per call (we ask for 1 market, h2h/moneyline, in 1 region, US)
 - Scores: 2 credits per sport per call (daysFrom=1, to get games that just finished).
-          Skipped when no saved game in that sport has started yet.
-Default: NBA + NFL, refreshed every 12 hours = about 360 credits a month at most.
+          Skipped for games ESPN is already scoring, so normally this costs nothing.
+- Player odds: 1 credit per stat per game (3 stats = 3 credits), saved for 6 hours
+          and shared by every user, with a daily limit.
+Default: odds about 120 a month + player odds at most 12 a day (360) = under 500.
 
 Settings (all optional, in backend/.env)
 ----------------------------------------
 ODDS_SPORTS=basketball_nba,americanfootball_nfl   which sports to pull (keys from GET /v4/sports)
 ODDS_REFRESH_HOURS=12                             how old saved data can get before refetching
+PROPS_DAILY_CREDITS=12                            most credits a day to spend on player odds
 """
 import json
 import os
@@ -83,7 +90,7 @@ def league_for(sport_key: str) -> str:
 
 # ---------- Talking to the feed ----------
 
-def fetch_json(path: str, params: dict) -> tuple[list, int | None]:
+def fetch_json(path: str, params: dict) -> tuple[list | dict, int | None]:
     """
     Calls the feed and returns (data, credits_remaining).
     Tests replace this function with saved responses, so they never spend credits.
@@ -107,17 +114,6 @@ def fetch_json(path: str, params: dict) -> tuple[list, int | None]:
 
 # ---------- Turning feed data into rows ----------
 
-def _utc(stamp: str) -> str | None:
-    """'2026-11-04T00:10:00Z' -> '2026-11-04T00:10:00+00:00', the same format the app saves."""
-    try:
-        parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-    except (AttributeError, ValueError):
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).isoformat(timespec="seconds")
-
-
 def parse_odds(events: list, sport_key: str) -> list[dict]:
     """
     Keeps each game's moneyline (h2h) from the first sportsbook that prices both teams.
@@ -127,7 +123,7 @@ def parse_odds(events: list, sport_key: str) -> list[dict]:
     rows = []
     for event in events:
         home, away = event.get("home_team"), event.get("away_team")
-        start = _utc(event.get("commence_time"))
+        start = db.utc_stamp(event.get("commence_time"))
         if not (event.get("id") and home and away and start):
             continue
         for book in event.get("bookmakers") or []:
@@ -172,23 +168,23 @@ def parse_scores(items: list) -> list[dict]:
 # ---------- Saving to the database ----------
 
 def save_odds(conn, rows: list[dict]) -> int:
-    """Adds new games and updates odds on existing ones. Real games replace the samples."""
+    """Adds new games and updates odds on existing ones, including games ESPN saved first."""
     stamp = db.now()
     for r in rows:
+        saved = conn.execute("SELECT id FROM games WHERE odds_event_id = ?", (r["id"],)).fetchone()
+        game_id = saved["id"] if saved else db.find_game(
+            conn, r["sport_key"], r["home_team"], r["away_team"], r["commence_time"]) or r["id"]
         conn.execute(
             "INSERT INTO games (id, sport_key, league, home_team, away_team, commence_time,"
-            " home_odds, away_odds, bookmaker, odds_updated_at, source)"
-            " VALUES (:id, :sport_key, :league, :home_team, :away_team, :commence_time,"
-            " :home_odds, :away_odds, :bookmaker, :stamp, 'live')"
+            " home_odds, away_odds, bookmaker, odds_updated_at, odds_event_id)"
+            " VALUES (:game_id, :sport_key, :league, :home_team, :away_team, :commence_time,"
+            " :home_odds, :away_odds, :bookmaker, :stamp, :id)"
             " ON CONFLICT(id) DO UPDATE SET"
-            " home_team = excluded.home_team, away_team = excluded.away_team,"
-            " commence_time = excluded.commence_time, home_odds = excluded.home_odds,"
+            " odds_event_id = excluded.odds_event_id, home_odds = excluded.home_odds,"
             " away_odds = excluded.away_odds, bookmaker = excluded.bookmaker,"
             " odds_updated_at = excluded.odds_updated_at",
-            {**r, "stamp": stamp},
+            {**r, "game_id": game_id, "stamp": stamp},
         )
-    if rows:
-        conn.execute("DELETE FROM games WHERE source = 'sample'")
     return len(rows)
 
 
@@ -199,7 +195,8 @@ def save_scores(conn, rows: list[dict]) -> int:
     for r in rows:
         cur = conn.execute(
             "UPDATE games SET completed = :completed, home_score = :home_score,"
-            " away_score = :away_score, scores_updated_at = :stamp WHERE id = :id",
+            " away_score = :away_score, scores_updated_at = :stamp"
+            " WHERE odds_event_id = :id AND espn_id IS NULL",  # ESPN's scores are fresher
             {**r, "stamp": stamp},
         )
         saved += cur.rowcount
@@ -233,7 +230,7 @@ def _is_due(conn, sport_key: str, kind: str, force: bool) -> bool:
 def _has_started_games(conn, sport_key: str) -> bool:
     """Scores cost credits, so only ask when a saved game in this sport has started."""
     row = conn.execute(
-        "SELECT 1 FROM games WHERE sport_key = ? AND source = 'live' AND completed = 0"
+        "SELECT 1 FROM games WHERE sport_key = ? AND espn_id IS NULL AND completed = 0"
         " AND commence_time <= ? LIMIT 1",
         (sport_key, db.now()),
     ).fetchone()
@@ -246,7 +243,7 @@ def refresh(force: bool = False) -> dict:
     Never raises: a failed call is logged, and the saved games keep being served.
     """
     if not api_key():
-        return {"enabled": False, "message": "No ODDS_API_KEY set: serving sample games."}
+        return {"enabled": False, "message": "No ODDS_API_KEY set: games come from ESPN, player odds are off."}
     if not _refresh_lock.acquire(blocking=False):
         return {"enabled": True, "message": "A refresh is already running."}
     try:
@@ -286,6 +283,100 @@ def refresh(force: bool = False) -> dict:
         _refresh_lock.release()
 
 
+# ---------- Player odds ----------
+
+PROP_MARKETS = {
+    "basketball_nba": {"player_points": "Points", "player_rebounds": "Rebounds", "player_assists": "Assists"},
+    "americanfootball_nfl": {"player_pass_yds": "Passing Yards", "player_rush_yds": "Rushing Yards",
+                             "player_reception_yds": "Receiving Yards"},
+}
+PROPS_MAX_AGE = timedelta(hours=6)
+
+_props_lock = threading.Lock()  # so two people opening one game don't pay twice
+
+
+def props_daily_limit() -> int:
+    try:
+        return int(os.environ.get("PROPS_DAILY_CREDITS", "12"))
+    except ValueError:
+        return 12
+
+
+def props_spent_today(conn) -> int:
+    midnight = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0).isoformat(timespec="seconds")
+    return conn.execute(
+        "SELECT COALESCE(SUM(credits), 0) FROM prop_calls WHERE fetched_at >= ?", (midnight,)
+    ).fetchone()[0]
+
+
+def parse_props(event: dict, sport_key: str) -> list[dict]:
+    """One over/under per player and stat, from the first sportsbook that prices both sides."""
+    names, found = PROP_MARKETS[sport_key], {}
+    for book in event.get("bookmakers") or []:
+        for market in book.get("markets") or []:
+            key = market.get("key")
+            if key not in names:
+                continue
+            lines: dict[tuple, dict] = {}
+            for o in market.get("outcomes") or []:
+                player, point, price = o.get("description"), o.get("point"), o.get("price")
+                if player and isinstance(point, (int, float)) and isinstance(price, (int, float)):
+                    lines.setdefault((player, point), {})[o.get("name")] = round(price)
+            for (player, point), sides in lines.items():
+                if "Over" in sides and "Under" in sides:
+                    found.setdefault((key, player), {
+                        "id": f"{key}-{player}", "player": player, "stat": names[key], "line": point,
+                        "over_odds": sides["Over"], "under_odds": sides["Under"],
+                        "bookmaker": book.get("title") or "Unknown",
+                    })
+    order = list(names)
+    return [found[k] for k in sorted(found, key=lambda k: (order.index(k[0]), -found[k]["line"], k[1]))]
+
+
+def props_for(game) -> dict:
+    """{"props": [...], "message": why there are none}. Only real lines, never made-up ones."""
+    def nothing(message: str) -> dict:
+        return {"props": [], "message": message}
+
+    if game["commence_time"] <= db.now() or game["state"] in ("in", "post"):
+        return nothing("Player betting closes when the game starts.")
+    if game["sport_key"] not in PROP_MARKETS:
+        return nothing("Player odds aren't available for this sport.")
+    with _props_lock:
+        with db.reading() as conn:
+            saved = conn.execute(
+                "SELECT fetched_at, props FROM prop_calls WHERE game_id = ? ORDER BY id DESC LIMIT 1", (game["id"],)
+            ).fetchone()
+            spent = props_spent_today(conn)
+        if saved:
+            props = json.loads(saved["props"])
+            age = datetime.now(timezone.utc) - datetime.fromisoformat(saved["fetched_at"])
+            # An empty answer is free and lines get posted later, so look again sooner.
+            if age < (PROPS_MAX_AGE if props else timedelta(minutes=15)):
+                return {"props": props, "message": None if props else "No player odds posted for this game yet."}
+        if not api_key():
+            return nothing("Player odds aren't turned on yet.")
+        if not game["odds_event_id"]:
+            return nothing("No player odds posted for this game yet.")
+        markets = PROP_MARKETS[game["sport_key"]]
+        if spent + len(markets) > props_daily_limit():
+            return nothing("Today's limit for loading player odds has been reached. Try again tomorrow.")
+        try:
+            event, _ = fetch_json(
+                f"/sports/{game['sport_key']}/events/{game['odds_event_id']}/odds",
+                {"regions": "us", "markets": ",".join(markets), "oddsFormat": "american"},
+            )
+        except FeedError:
+            return nothing("Player odds couldn't be loaded. Try again in a few minutes.")
+        props = parse_props(event, game["sport_key"])
+        # Billed per stat that came back; empty answers are free.
+        credits = len({m.get("key") for b in event.get("bookmakers") or [] for m in b.get("markets") or []})
+        with db.writing() as conn:
+            conn.execute("INSERT INTO prop_calls (game_id, fetched_at, credits, props) VALUES (?, ?, ?, ?)",
+                         (game["id"], db.now(), credits, json.dumps(props)))
+    return {"props": props, "message": None if props else "No player odds posted for this game yet."}
+
+
 def status() -> dict:
     """What the feed is set to and how its last calls went."""
     with db.reading() as conn:
@@ -293,11 +384,14 @@ def status() -> dict:
             "SELECT sport_key, kind, fetched_at, ok, games_saved, credits_remaining, error"
             " FROM feed_runs ORDER BY id DESC LIMIT 10"
         ).fetchall()
-        counts = conn.execute("SELECT source, COUNT(*) AS n FROM games GROUP BY source").fetchall()
+        games = conn.execute("SELECT COUNT(*) FROM games").fetchone()[0]
+        spent = props_spent_today(conn)
     return {
         "enabled": api_key() is not None,
         "sports": sports(),
         "refresh_hours": refresh_interval().total_seconds() / 3600,
-        "games": {r["source"]: r["n"] for r in counts},
+        "games": games,
+        "player_odds_credits_today": spent,
+        "player_odds_daily_limit": props_daily_limit(),
         "recent_calls": [dict(r) for r in runs],
     }

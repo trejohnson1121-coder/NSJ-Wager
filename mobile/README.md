@@ -38,6 +38,7 @@ You can also press `w` in the Expo terminal to open the app in a web browser.
 src/
 ├── app/                    every file here is a screen (Expo Router)
 │   ├── _layout.tsx         wraps the app in shared state
+│   ├── game/[id].tsx       one game: score, player odds, players
 │   └── (tabs)/
 │       ├── _layout.tsx     bottom tab bar + balance in the header
 │       ├── index.tsx       Home
@@ -51,7 +52,7 @@ src/
 │   ├── api.ts              every backend call
 │   ├── AppContext.tsx      user, bets, ledger, group bets and bet slip shared by all screens
 │   ├── odds.ts             American <-> decimal odds
-│   └── data.ts             sample games (to be replaced by Shamar's live odds)
+│   └── data.ts             turns the backend's real games into what screens use
 └── theme.ts                colors (same as the web app)
 ```
 

@@ -1,19 +1,26 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { Card, OddsButton, Pill, Screen, styles as ui } from "@/components/ui";
+import { GameOdds, LiveBadge, Score } from "@/components/games";
+import { Button, Card, Pill, Screen, styles as ui } from "@/components/ui";
 import { useApp } from "@/lib/AppContext";
-import { formatStart, leaguesOf, playerProps } from "@/lib/data";
+import { formatStart, gameName, leaguesOf } from "@/lib/data";
 import { decimalToAmerican, formatAmerican } from "@/lib/odds";
 import { colors } from "@/theme";
 
+const openGame = (id: string) => router.push({ pathname: "/game/[id]", params: { id } });
+
 export default function SportsScreen() {
-  const { toggleSelection, isSelected, slip, slipDecimalOdds, games } = useApp();
+  const { slip, slipDecimalOdds, games, liveGames, loading } = useApp();
   const [tab, setTab] = useState<"games" | "props">("games");
   const [sport, setSport] = useState("All");
 
-  const shownGames = games.filter((g) => sport === "All" || g.league === sport);
+  const leagues = leaguesOf([...liveGames, ...games]);
+  const active = leagues.includes(sport) ? sport : "All"; // a league can run out of games
+  const inSport = (g: { league: string }) => active === "All" || g.league === active;
+  const shownLive = liveGames.filter(inSport);
+  const shownGames = games.filter(inSport);
 
   // Shows how many picks are on the slip and jumps to it.
   const slipBar =
@@ -37,96 +44,64 @@ export default function SportsScreen() {
         ))}
       </View>
 
-      {tab === "games" && (
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills}>
+        {leagues.map((s) => (
+          <Pill key={s} label={s} active={active === s} onPress={() => setSport(s)} />
+        ))}
+      </ScrollView>
+
+      {tab === "games" && shownLive.length > 0 && (
         <>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills}>
-            {leaguesOf(games).map((s) => (
-              <Pill key={s} label={s} active={sport === s} onPress={() => setSport(s)} />
-            ))}
-          </ScrollView>
-
-          {shownGames.map((g) => {
-            const marketId = `game-${g.id}`;
-            const gameName = `${g.awayTeam} vs. ${g.homeTeam}`;
-            return (
-              <Card key={g.id}>
-                <View style={styles.gameHeader}>
-                  <Text style={ui.label}>
-                    {g.league} · {formatStart(g.startTime)}
-                  </Text>
-                  {g.isSample && <Text style={styles.sample}>Sample odds</Text>}
-                </View>
-                <Text style={styles.matchup}>{gameName}</Text>
-                <View style={styles.oddsRow}>
-                  {(["away", "home"] as const).map((side) => {
-                    const team = side === "away" ? g.awayTeam : g.homeTeam;
-                    const odds = side === "away" ? g.awayOdds : g.homeOdds;
-                    const id = `${marketId}-${side}`;
-                    return (
-                      <OddsButton
-                        key={side}
-                        label={team}
-                        odds={odds}
-                        selected={isSelected(id)}
-                        onPress={() =>
-                          toggleSelection({ id, marketId, label: team, game: gameName, sport: g.league, odds })
-                        }
-                      />
-                    );
-                  })}
-                </View>
-                {!g.isSample && g.bookmaker && <Text style={styles.book}>Odds from {g.bookmaker}</Text>}
-              </Card>
-            );
-          })}
-
-          {shownGames.length === 0 && (
-            <Card>
-              <Text style={styles.matchup}>No games available</Text>
-              <Text style={{ color: colors.muted }}>
-                {sport === "All" ? "There are no upcoming games right now." : `There are no ${sport} games right now.`}
-              </Text>
+          <Text style={styles.heading}>Live now</Text>
+          {shownLive.map((g) => (
+            <Card key={g.id}>
+              <View style={styles.gameHeader}>
+                <Text style={ui.label}>{g.league}</Text>
+                <LiveBadge detail={g.statusDetail} />
+              </View>
+              <Score game={g} />
+              <View style={styles.more}>
+                <Button kind="small" label="Players and stats" onPress={() => openGame(g.id)} />
+              </View>
             </Card>
-          )}
+          ))}
+          {shownGames.length > 0 && <Text style={styles.heading}>Upcoming</Text>}
         </>
       )}
 
-      {tab === "props" &&
-        playerProps.map((p) => {
-          const marketId = `prop-${p.id}`;
-          return (
-            <Card key={p.id}>
-              <Text style={ui.label}>{p.league}</Text>
-              <Text style={styles.matchup}>
-                {p.player} — {p.stat}
-              </Text>
-              <Text style={{ color: colors.muted, marginBottom: 10 }}>
-                {p.team} · Line {p.line}
-              </Text>
-              <View style={styles.oddsRow}>
-                {(["Over", "Under"] as const).map((side) => {
-                  const odds = side === "Over" ? p.overOdds : p.underOdds;
-                  const id = `${marketId}-${side.toLowerCase()}`;
-                  return (
-                    <OddsButton
-                      key={side}
-                      label={`${side} ${p.line}`}
-                      odds={odds}
-                      selected={isSelected(id)}
-                      onPress={() =>
-                        toggleSelection({
-                          id, marketId, odds, sport: p.league,
-                          label: `${p.player} ${side} ${p.line} ${p.stat}`,
-                          game: `${p.player} ${p.stat}`,
-                        })
-                      }
-                    />
-                  );
-                })}
-              </View>
-            </Card>
-          );
-        })}
+      {tab === "props" && shownGames.length > 0 && (
+        <Text style={styles.hint}>Pick a game to see its player odds.</Text>
+      )}
+
+      {shownGames.map((g) => (
+        <Card key={g.id}>
+          <Text style={ui.label}>
+            {g.league} · {formatStart(g.startTime)}
+          </Text>
+          <Text style={styles.matchup}>{gameName(g)}</Text>
+          {tab === "games" && <GameOdds game={g} />}
+          <View style={tab === "games" && styles.more}>
+            <Button
+              kind="small"
+              label={tab === "games" ? "Players" : "View player odds"}
+              onPress={() => openGame(g.id)}
+            />
+          </View>
+        </Card>
+      ))}
+
+      {shownGames.length === 0 && (tab === "props" || shownLive.length === 0) && (
+        <Card>
+          {loading ? (
+            <ActivityIndicator color={colors.primary} />
+          ) : (
+            <>
+              <Text style={styles.matchup}>No games right now</Text>
+              <Text style={{ color: colors.muted }}>Pull down to check again.</Text>
+            </>
+          )}
+        </Card>
+      )}
     </Screen>
   );
 }
@@ -141,13 +116,10 @@ const styles = StyleSheet.create({
   tabText: { color: colors.primaryDark, fontWeight: "700" },
   pills: { gap: 8, paddingBottom: 12 },
   gameHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  sample: {
-    fontSize: 11, fontWeight: "700", color: colors.muted, backgroundColor: "#F0F0F0",
-    paddingVertical: 2, paddingHorizontal: 8, borderRadius: 999, overflow: "hidden",
-  },
-  book: { color: colors.muted, fontSize: 12, marginTop: 8 },
+  heading: { fontSize: 17, fontWeight: "800", color: colors.text, marginBottom: 10 },
+  hint: { color: colors.muted, marginBottom: 12 },
+  more: { marginTop: 12 },
   matchup: { fontSize: 16, fontWeight: "800", color: colors.text, marginTop: 4, marginBottom: 10 },
-  oddsRow: { flexDirection: "row", gap: 8 },
   slipBar: {
     position: "absolute", left: 16, right: 16, bottom: 16, backgroundColor: colors.primary,
     borderRadius: 12, paddingVertical: 14, alignItems: "center",

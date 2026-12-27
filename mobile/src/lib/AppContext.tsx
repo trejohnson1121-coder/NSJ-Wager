@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { API_URL, ApiError, api, setAuthToken, type Bet, type GroupBet, type Transaction, type User } from "./api";
-import { toGames, type Game } from "./data";
+import { isBettable, toGame, type BettableGame, type Game } from "./data";
 import { americanToDecimal, combineDecimalOdds } from "./odds";
 import { loadToken, saveToken } from "./session";
 
@@ -14,6 +14,7 @@ import { loadToken, saveToken } from "./session";
 export type Selection = {
   id: string; // unique pick, e.g. "game-1-away"
   marketId: string; // the game or prop it belongs to, e.g. "game-1"
+  gameId: string; // the real game, so the pick can be dropped when it starts
   label: string; // what was picked, e.g. "Boston Celtics"
   game: string; // e.g. "Boston Celtics vs. Los Angeles Lakers"
   sport: string; // e.g. "NBA"
@@ -43,7 +44,10 @@ type AppState = {
   bets: Bet[];
   transactions: Transaction[];
   groupBets: GroupBet[];
-  games: Game[];
+  /** Upcoming games you can bet on. */
+  games: BettableGame[];
+  /** Games being played right now. */
+  liveGames: Game[];
   backendError: string | null;
   loading: boolean;
   refresh: () => Promise<void>;
@@ -70,6 +74,19 @@ const AppContext = createContext<AppState | null>(null);
 const backendDownMessage = () =>
   `Can't reach the backend at ${API_URL}. Start it with: uvicorn main:app --reload --host 0.0.0.0 --port 8000`;
 
+type Schedule = { games: BettableGame[]; liveGames: Game[] };
+
+/** Upcoming and live games. */
+async function loadSchedule(): Promise<Schedule> {
+  const [upcoming, live] = await Promise.all([
+    api.getGames(),
+    api.getLiveGames().catch(() => []), // upcoming games still work without live scores
+  ]);
+  return { games: upcoming.map(toGame).filter(isBettable), liveGames: live.map(toGame) };
+}
+
+const SCHEDULE_REFRESH_MS = 60_000;
+
 type Loaded =
   | {
       ok: true;
@@ -78,22 +95,22 @@ type Loaded =
       transactions: Transaction[];
       groupBets: GroupBet[];
       users: User[];
-      games: Game[];
+      schedule: Schedule;
     }
   | { ok: false; loggedOut: boolean };
 
 /** Fetches everything the screens need for one user, in parallel. */
 async function loadAll(userId: number): Promise<Loaded> {
   try {
-    const [user, bets, transactions, groupBets, users, apiGames] = await Promise.all([
+    const [user, bets, transactions, groupBets, users, schedule] = await Promise.all([
       api.getUser(userId),
       api.getBets(userId),
       api.getTransactions(userId),
       api.getGroupBets(),
       api.getUsers(),
-      api.getGames(),
+      loadSchedule(),
     ]);
-    return { ok: true, user, bets, transactions, groupBets, users, games: toGames(apiGames) };
+    return { ok: true, user, bets, transactions, groupBets, users, schedule };
   } catch (err) {
     // 401 = the saved log-in expired or was logged out somewhere else.
     return { ok: false, loggedOut: err instanceof ApiError && err.status === 401 };
@@ -108,7 +125,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [bets, setBets] = useState<Bet[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [groupBets, setGroupBets] = useState<GroupBet[]>([]);
-  const [games, setGames] = useState<Game[]>([]);
+  const [{ games, liveGames }, setSchedule] = useState<Schedule>({ games: [], liveGames: [] });
   const [backendError, setBackendError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [slip, setSlip] = useState<Selection[]>([]);
@@ -171,6 +188,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await clearSession();
   }, [clearSession]);
 
+  // Betting closes at the start, so picks on games that began leave the slip.
+  const applySchedule = useCallback((next: Schedule) => {
+    setSchedule(next);
+    setSlip((current) => {
+      const open = current.filter((s) => next.games.some((g) => g.id === s.gameId));
+      return open.length === current.length ? current : open;
+    });
+  }, []);
+
   // Puts freshly loaded data into state.
   const apply = useCallback((r: Loaded) => {
     if (r.ok) {
@@ -179,7 +205,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTransactions(r.transactions);
       setGroupBets(r.groupBets);
       setUsers(r.users);
-      setGames(r.games);
+      applySchedule(r.schedule);
       setBackendError(null);
     } else if (r.loggedOut) {
       void clearSession();
@@ -187,7 +213,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setBackendError(backendDownMessage());
     }
     setLoading(false);
-  }, [clearSession]);
+  }, [clearSession, applySchedule]);
 
   // Reloads after placing a bet, depositing, joining a group, etc.
   const refresh = useCallback(async () => {
@@ -206,6 +232,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [apply, currentUserId]);
+
+  // Keep live scores and odds fresh while the app is open.
+  useEffect(() => {
+    if (!currentUserId) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      loadSchedule().then((next) => !cancelled && applySchedule(next), () => undefined);
+    }, SCHEDULE_REFRESH_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [applySchedule, currentUserId]);
 
   // One pick per game/prop: tapping the same pick removes it,
   // tapping the other side of the same game swaps it in.
@@ -304,12 +343,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppState>(
     () => ({
       currentUserId, authReady, logIn, signUp, logOut, users,
-      user, bets, transactions, groupBets, games, backendError, loading, refresh,
+      user, bets, transactions, groupBets, games, liveGames, backendError, loading, refresh,
       slip, toggleSelection, removeSelection, clearSlip, isSelected, slipDecimalOdds,
       placeBet, settleBet, deposit, withdraw,
       createGroupBet, joinGroupBet, settleGroupBet,
     }),
-    [currentUserId, authReady, logIn, signUp, logOut, users, user, bets, transactions, groupBets, games, backendError,
+    [currentUserId, authReady, logIn, signUp, logOut, users, user, bets, transactions, groupBets, games, liveGames, backendError,
      loading, refresh, slip, toggleSelection, removeSelection, clearSlip, isSelected,
      slipDecimalOdds, placeBet, settleBet, deposit, withdraw, createGroupBet, joinGroupBet,
      settleGroupBet],
