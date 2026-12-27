@@ -29,6 +29,7 @@ from routers import auth, bets, games, group_bets, users, wallet  # noqa: E402
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.init_db()  # create tables + test data the first time
+    settlement.refund_sample_bets()
     stop = settlement.start() if os.environ.get("AUTO_SETTLE", "true").lower() != "false" else None
     yield
     if stop:

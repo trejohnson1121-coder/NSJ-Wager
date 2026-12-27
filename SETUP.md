@@ -138,7 +138,7 @@ is in `database.py`.
 cd ~/NSJ-Wager/backend
 source venv/bin/activate
 pip install pytest httpx         # first time only
-python -m pytest                 # should end with: 78 passed
+python -m pytest                 # should end with: 83 passed
 ```
 
 Run them before every push that touches `backend/`.
