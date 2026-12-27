@@ -75,7 +75,7 @@ export default function WalletScreen() {
         {transactions.map((t) => (
           <View key={t.id} style={styles.tx}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.txType}>{LABELS[t.type]}</Text>
+              <Text style={styles.txType}>{t.note?.startsWith("Refund (") && t.type.endsWith("_payout") ? "Bet refunded" : LABELS[t.type]}</Text>
               <Text style={styles.txMeta} numberOfLines={1}>
                 {[t.note, new Date(t.created_at).toLocaleDateString()].filter(Boolean).join(" · ")}
               </Text>

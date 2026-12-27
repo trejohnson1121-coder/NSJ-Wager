@@ -96,7 +96,7 @@ def group_is_closed(conn, group_id: int) -> bool:
 
 # ---------- Paying out (used by the admin buttons too) ----------
 
-def pay_bet(conn, bet, status: str) -> None:
+def pay_bet(conn, bet, status: str, refund_reason: str = "tie") -> None:
     """status: 'won', 'lost' or 'push' (stake back). The caller checks it's still pending."""
     _mark(conn, "bets", bet["id"], status)
     if status == "won":
@@ -104,15 +104,15 @@ def pay_bet(conn, bet, status: str) -> None:
                   bet_id=bet["id"], note=bet["pick"])
     elif status == "push":
         db.record(conn, bet["user_id"], "bet_payout", bet["amount_cents"], bet_id=bet["id"],
-                  note=f"Refund (tie): {bet['pick']}")
+                  note=f"Refund ({refund_reason}): {bet['pick']}")
 
 
-def pay_group(conn, group, status: str) -> None:
+def pay_group(conn, group, status: str, refund_reason: str = "tie") -> None:
     _mark(conn, "group_bets", group["id"], status)
     if status == "lost":
         return
     share = group["buy_in_cents"] if status == "push" else round(group["buy_in_cents"] * group["odds"])
-    note = f"Refund (tie): {group['name']}" if status == "push" else group["name"]
+    note = f"Refund ({refund_reason}): {group['name']}" if status == "push" else group["name"]
     for member in conn.execute(
         "SELECT user_id FROM group_bet_members WHERE group_bet_id = ?", (group["id"],)
     ).fetchall():
@@ -179,6 +179,37 @@ def _settle_if_decided(conn, table: str, column: str, row_id: int, pay) -> int:
         bet = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (row_id,)).fetchone()
     pay(conn, bet, "won")
     return 1
+
+
+# ---------- Refunding bets on the old made-up games ----------
+
+# The app used to list these made-up games. They were never played, so bets on them can't
+# be won or lost. Real teams do meet, so a bet must also be from before real games went live.
+SAMPLE_GAMES = {
+    "Boston Celtics vs. Los Angeles Lakers", "Miami Heat vs. Golden State Warriors",
+    "Philadelphia Eagles vs. Dallas Cowboys", "Buffalo Bills vs. Kansas City Chiefs",
+    "Boston Red Sox vs. New York Yankees", "Arsenal vs. Manchester City", "Panthers vs Falcons",
+    "LeBron James Points", "Jayson Tatum Points", "Stephen Curry Three Pointers Made",
+    "Dak Prescott Passing Yards",
+}
+REAL_GAMES_SINCE = "2026-12-27T01:20:00+00:00"
+
+
+def refund_sample_bets() -> int:
+    """Returns the stake on pending bets that include a made-up game. Runs at startup; once refunded, it's done."""
+    refunded = 0
+    with db.writing() as conn:
+        for table, column, pay in (("bets", "bet_id", pay_bet), ("group_bets", "group_bet_id", pay_group)):
+            for bet in conn.execute(
+                f"SELECT * FROM {table} WHERE status = 'pending' AND created_at < ?"
+                f" AND id NOT IN (SELECT {column} FROM bet_legs WHERE {column} IS NOT NULL)", (REAL_GAMES_SINCE,)
+            ).fetchall():
+                if SAMPLE_GAMES.intersection(bet["game"].split(" | ")):
+                    pay(conn, bet, "push", refund_reason="sample game")
+                    refunded += 1
+    if refunded:
+        log.info("Refunded %s bet(s) on made-up games", refunded)
+    return refunded
 
 
 # ---------- Running by itself ----------

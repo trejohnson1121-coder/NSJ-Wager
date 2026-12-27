@@ -228,3 +228,59 @@ def test_rescheduled_game_follows_the_new_time(client, games):
                                     "away_team": "Away g1", "commence_time": new, "home_odds": -200,
                                     "away_odds": 150, "bookmaker": "DraftKings"}])
     assert client.get("/games/g1").json()["commence_time"] == new
+
+
+# ---------- Refunding bets on the old made-up games ----------
+
+OLD, NEW = "2026-12-01T00:00:00+00:00", "2026-12-28T00:00:00+00:00"
+
+
+def old_bet(game, created=OLD, stake=3000):
+    """A $30 bet for Shamar saved the old way, with no legs."""
+    with db.writing() as conn:
+        bet_id = conn.execute(
+            "INSERT INTO bets (user_id, game, sport, pick, amount_cents, odds, created_at)"
+            " VALUES (2, ?, 'NBA', 'x', ?, 1.7, ?)", (game, stake, created)).lastrowid
+        db.record(conn, 2, "bet_stake", -stake, bet_id=bet_id)
+    return bet_id
+
+
+def test_made_up_games_are_refunded_once(client):
+    fake = old_bet("Boston Celtics vs. Los Angeles Lakers")
+    parlay = old_bet("Miami Heat vs. Golden State Warriors | LeBron James Points")
+    assert balance(client, 2) == 30
+    assert settlement.refund_sample_bets() == 2 and settlement.refund_sample_bets() == 0
+    assert balance(client, 2) == 90
+    assert {client.get(f"/bets/{i}").json()["status"] for i in (fake, parlay)} == {"push"}
+    assert ledger(client, 2)[0]["note"].startswith("Refund (sample game)")
+
+
+def test_real_bets_are_never_refunded(client, h, games):
+    same_teams = old_bet("Boston Celtics vs. Los Angeles Lakers", created=NEW)
+    other = old_bet("Brooklyn Nets vs. New York Knicks", stake=1000)
+    assert settlement.refund_sample_bets() == 0
+    assert {client.get(f"/bets/{i}").json()["status"] for i in (same_teams, other)} == {"pending"}
+
+
+def test_already_settled_bets_are_left_alone(client):
+    done = old_bet("Boston Celtics vs. Los Angeles Lakers")
+    client.post(f"/bets/{done}/settle", json={"status": "lost"})
+    assert settlement.refund_sample_bets() == 0 and balance(client, 2) == 60
+
+
+def test_made_up_group_bets_refund_every_member(client):
+    with db.writing() as conn:
+        conn.execute("UPDATE group_bets SET created_at = ?", (OLD,))
+    assert settlement.refund_sample_bets() == 1
+    assert client.get("/group-bets/1").json()["status"] == "push"
+    assert (balance(client, 2), balance(client, 3)) == (100, 100)
+
+
+def test_refund_runs_when_the_server_starts(db_path):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    with TestClient(app):
+        old_bet("Boston Celtics vs. Los Angeles Lakers")
+    with TestClient(app) as c:
+        assert balance(c, 2) == 100
