@@ -17,13 +17,14 @@ import hashlib
 import hmac
 import os
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
-from fastapi import Header, HTTPException
+from fastapi import Depends, Header, HTTPException
 
 import database as db
 
 SESSION_DAYS = 30
+MINIMUM_AGE = 21
 
 # scrypt settings (16 MB of memory per hash: slow for attackers, fast enough for us)
 _N, _R, _P = 2**14, 8, 1
@@ -80,6 +81,32 @@ def current_user_id(authorization: str | None = Header(default=None)) -> int:
         if row:
             return row["user_id"]
     raise HTTPException(401, "Please log in", headers={"WWW-Authenticate": "Bearer"})
+
+
+# ---------- 21+ ----------
+
+def is_old_enough(birth_date: date, today: date | None = None) -> bool:
+    today = today or datetime.now(timezone.utc).date()
+    had_birthday = (today.month, today.day) >= (birth_date.month, birth_date.day)
+    return today.year - birth_date.year - (0 if had_birthday else 1) >= MINIMUM_AGE
+
+
+def team_usernames() -> set[str]:
+    """The people building the app, who need to test it whatever their age. Set TEAM_USERNAMES on the server."""
+    return {u.strip().lower() for u in os.environ.get("TEAM_USERNAMES", "").split(",") if u.strip()}
+
+
+def age_confirmed(row) -> bool:
+    return row["age_confirmed_at"] is not None or row["username"] in team_usernames()
+
+
+def adult_user_id(me: int = Depends(current_user_id)) -> int:
+    """Like current_user_id, but also requires the 21+ check. Use it for anything to do with betting."""
+    with db.reading() as conn:
+        row = conn.execute("SELECT username, age_confirmed_at FROM users WHERE id = ?", (me,)).fetchone()
+    if not age_confirmed(row):
+        raise HTTPException(403, f"Confirm that you're {MINIMUM_AGE} or older first")
+    return me
 
 
 def must_be(user_id: int, me: int) -> None:

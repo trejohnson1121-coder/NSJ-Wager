@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 import database as db
 import settlement
 from admin import require_admin
-from auth import current_user_id, must_be
+from auth import adult_user_id, current_user_id, must_be
 from models import GroupBet, GroupBetCreate, JoinGroupBet, SettleBet
 
 router = APIRouter(prefix="/group-bets", tags=["group-bets"])
@@ -45,20 +45,20 @@ def add_member(conn, group_id: int, user_id: int, buy_in_cents: int) -> None:
 
 
 @router.get("", response_model=list[GroupBet])
-def list_group_bets():
+def list_group_bets(_me: int = Depends(current_user_id)):
     with db.reading() as conn:
         ids = [r["id"] for r in conn.execute("SELECT id FROM group_bets ORDER BY id")]
         return [load_group(conn, i) for i in ids]
 
 
 @router.get("/{group_id}", response_model=GroupBet)
-def get_group_bet(group_id: int):
+def get_group_bet(group_id: int, _me: int = Depends(current_user_id)):
     with db.reading() as conn:
         return load_group(conn, group_id)
 
 
 @router.post("", response_model=GroupBet, status_code=201)
-def create_group_bet(data: GroupBetCreate, me: int = Depends(current_user_id)):
+def create_group_bet(data: GroupBetCreate, me: int = Depends(adult_user_id)):
     """Log-in required. Creates the group bet. The creator joins automatically and pays the buy-in."""
     must_be(data.creator_id, me)
     buy_in = db.to_cents(data.buy_in)
@@ -78,7 +78,7 @@ def create_group_bet(data: GroupBetCreate, me: int = Depends(current_user_id)):
 
 
 @router.post("/{group_id}/join", response_model=GroupBet)
-def join_group_bet(group_id: int, data: JoinGroupBet, me: int = Depends(current_user_id)):
+def join_group_bet(group_id: int, data: JoinGroupBet, me: int = Depends(adult_user_id)):
     """Log-in required; you can only join yourself."""
     must_be(data.user_id, me)
     with db.writing() as conn:

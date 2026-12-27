@@ -3,6 +3,7 @@ import { Redirect, Tabs } from "expo-router";
 import type { ComponentProps } from "react";
 import { ActivityIndicator, Text, View, type ColorValue } from "react-native";
 
+import { AgeGate } from "@/components/AgeGate";
 import { useApp } from "@/lib/AppContext";
 import { money } from "@/lib/odds";
 import { colors } from "@/theme";
@@ -26,7 +27,7 @@ function HeaderBalance() {
 }
 
 export default function TabsLayout() {
-  const { slip, authReady, currentUserId } = useApp();
+  const { slip, authReady, currentUserId, user } = useApp();
 
   // Checking for a saved log-in: show a spinner instead of flashing the login page.
   if (!authReady) {
@@ -38,6 +39,9 @@ export default function TabsLayout() {
   }
   // Not logged in: every tab goes to the login page.
   if (!currentUserId) return <Redirect href="/login" />;
+
+  // Accounts from before the 21+ check have to pass it once.
+  if (user?.age_confirmed === false) return <AgeGate />;
 
   return (
     <Tabs
