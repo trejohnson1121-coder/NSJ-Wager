@@ -9,6 +9,7 @@ const STATUS_COLORS = {
   pending: { bg: colors.primaryLight, fg: colors.primaryDark },
   won: { bg: colors.greenBg, fg: colors.green },
   lost: { bg: colors.redBg, fg: colors.accentDark },
+  push: { bg: colors.primaryLight, fg: colors.primaryDark },
 };
 
 export default function MyBetsScreen() {
@@ -16,7 +17,7 @@ export default function MyBetsScreen() {
 
   return (
     <Screen>
-      <Title sub="Pull down to refresh">My Bets</Title>
+      <Title sub="Team bets settle on their own after the final score. Player picks are settled by hand.">My Bets</Title>
 
       {bets.length === 0 && (
         <Card>
@@ -33,7 +34,9 @@ export default function MyBetsScreen() {
               <Text style={ui.label}>
                 {legs > 1 ? `${legs}-Leg Parlay` : "Single"} · {bet.sport}
               </Text>
-              <Text style={[styles.status, { backgroundColor: status.bg, color: status.fg }]}>{bet.status}</Text>
+              <Text style={[styles.status, { backgroundColor: status.bg, color: status.fg }]}>
+                {bet.status === "push" ? "refunded" : bet.status}
+              </Text>
             </View>
 
             <Text style={styles.pick}>{bet.pick}</Text>
@@ -44,11 +47,11 @@ export default function MyBetsScreen() {
               <Stat label="Stake" value={money(bet.amount)} />
               <Stat
                 label={bet.status === "pending" ? "To Win" : "Paid"}
-                value={bet.status === "lost" ? money(0) : money(bet.amount * bet.odds)}
+                value={money(bet.status === "lost" ? 0 : bet.status === "push" ? bet.amount : bet.amount * bet.odds)}
               />
             </View>
 
-            {/* No real game results yet, so these test what happens when a bet settles.
+            {/* Real bets settle themselves when the game ends. These test it without waiting.
                 Only shown while developing (__DEV__): on the live site settling is admin-only. */}
             {__DEV__ && bet.status === "pending" && (
               <View style={styles.demo}>

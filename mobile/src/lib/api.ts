@@ -25,7 +25,15 @@ function resolveApiUrl(): string {
 
 export const API_URL = resolveApiUrl();
 
-export type BetStatus = "pending" | "won" | "lost";
+export type BetStatus = "pending" | "won" | "lost" | "push"; // push = tie, stake returned
+
+/** Exactly what was picked, so the backend can check the odds and settle the bet. */
+export interface Pick {
+  game_id: string;
+  market: "moneyline" | "prop";
+  side: "home" | "away" | "over" | "under";
+  prop_id?: string;
+}
 
 export interface User {
   id: number;
@@ -198,7 +206,7 @@ export const api = {
 
   // Bets — `odds` must be DECIMAL odds (e.g. 2.1), not American (-140). See odds.ts.
   getBets: (userId?: number) => request<Bet[]>(userId ? `/bets?user_id=${userId}` : "/bets"),
-  placeBet: (bet: Omit<Bet, "id" | "status">) => post<Bet>("/bets", bet),
+  placeBet: (bet: Omit<Bet, "id" | "status"> & { picks: Pick[] }) => post<Bet>("/bets", bet),
   settleBet: (betId: number, status: "won" | "lost") => post<Bet>(`/bets/${betId}/settle`, { status }),
 
   // Games: real ones only
@@ -211,7 +219,7 @@ export const api = {
 
   // Group bets
   getGroupBets: () => request<GroupBet[]>("/group-bets"),
-  createGroupBet: (group: Omit<GroupBet, "id" | "members" | "total_amount" | "status">) =>
+  createGroupBet: (group: Omit<GroupBet, "id" | "members" | "total_amount" | "status"> & { picks: Pick[] }) =>
     post<GroupBet>("/group-bets", group),
   joinGroupBet: (groupId: number, userId: number) =>
     post<GroupBet>(`/group-bets/${groupId}/join`, { user_id: userId }),

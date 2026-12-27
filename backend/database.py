@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS bets (
     odds          REAL    NOT NULL CHECK (odds > 1),          -- decimal odds, e.g. 2.1
     status        TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'won', 'lost')),
     created_at    TEXT    NOT NULL,
-    settled_at    TEXT
+    settled_at    TEXT,
+    refunded      INTEGER NOT NULL DEFAULT 0  -- 1 = tie: stake returned (status is 'won')
 );
 
 CREATE TABLE IF NOT EXISTS group_bets (
@@ -84,7 +85,8 @@ CREATE TABLE IF NOT EXISTS group_bets (
     buy_in_cents  INTEGER NOT NULL CHECK (buy_in_cents > 0),
     status        TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'won', 'lost')),
     created_at    TEXT    NOT NULL,
-    settled_at    TEXT
+    settled_at    TEXT,
+    refunded      INTEGER NOT NULL DEFAULT 0  -- 1 = tie: stake returned (status is 'won')
 );
 
 CREATE TABLE IF NOT EXISTS group_bet_members (
@@ -142,6 +144,22 @@ CREATE TABLE IF NOT EXISTS games (
 );
 CREATE INDEX IF NOT EXISTS idx_games_league ON games(league, commence_time);
 
+-- The exact picks in a bet or group bet, so it can settle itself (see settlement.py).
+CREATE TABLE IF NOT EXISTS bet_legs (
+    id                INTEGER PRIMARY KEY,
+    bet_id            INTEGER REFERENCES bets(id),        -- one of these two is set
+    group_bet_id      INTEGER REFERENCES group_bets(id),
+    game_id           TEXT    NOT NULL,
+    market            TEXT    NOT NULL CHECK (market IN ('moneyline', 'prop')),
+    side              TEXT    NOT NULL,                   -- home, away, over or under
+    odds              REAL    NOT NULL,                   -- decimal, when the bet was placed
+    result            TEXT    CHECK (result IN ('won', 'lost', 'push')),  -- NULL until the game is final
+    CHECK ((bet_id IS NULL) <> (group_bet_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_bet_legs_game ON bet_legs(game_id, result);
+CREATE INDEX IF NOT EXISTS idx_bet_legs_bet ON bet_legs(bet_id);
+CREATE INDEX IF NOT EXISTS idx_bet_legs_group ON bet_legs(group_bet_id);
+
 -- One row per call to the feed, so we can cache (and see how many credits are left).
 CREATE TABLE IF NOT EXISTS feed_runs (
     id                INTEGER PRIMARY KEY,
@@ -151,7 +169,8 @@ CREATE TABLE IF NOT EXISTS feed_runs (
     ok                INTEGER NOT NULL,           -- 1 = success, 0 = the call failed
     games_saved       INTEGER NOT NULL DEFAULT 0,
     credits_remaining INTEGER,                    -- from the feed's response headers, when sent
-    error             TEXT
+    error             TEXT,
+    credits           INTEGER NOT NULL DEFAULT 1  -- 2 for scores calls that include final scores
 );
 CREATE INDEX IF NOT EXISTS idx_feed_runs_lookup ON feed_runs(sport_key, kind, fetched_at);
 
@@ -308,6 +327,12 @@ def init_db() -> None:
         for name in ("espn_id", "home_team_id", "away_team_id", "state", "status_detail", "odds_event_id"):
             if name not in columns:
                 conn.execute(f"ALTER TABLE games ADD COLUMN {name} TEXT")
+        # Databases made before bets settled themselves.
+        for table, name, kind in (("bets", "refunded", "INTEGER NOT NULL DEFAULT 0"),
+                                  ("group_bets", "refunded", "INTEGER NOT NULL DEFAULT 0"),
+                                  ("feed_runs", "credits", "INTEGER NOT NULL DEFAULT 1")):
+            if name not in [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_games_espn ON games(espn_id)")
     finally:
         conn.close()

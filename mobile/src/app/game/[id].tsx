@@ -74,7 +74,7 @@ function GameDetails({ id }: { id: string }) {
       footer={
         slip.length > 0 ? (
           <View style={styles.footer}>
-            <Button label={`View Bet Slip (${slip.length})`} onPress={() => router.navigate("/slip")} />
+            <Button label={`View Bet Slip (${slip.length})`} onPress={() => router.dismissTo("/slip")} />
           </View>
         ) : undefined
       }
@@ -201,6 +201,10 @@ function PropsList({ game }: { game: Game }) {
                           toggleSelection({
                             id: pickId, marketId, gameId: game.id, sport: game.league, odds,
                             label: `${p.player} ${overUnder} ${p.line} ${p.stat}`, game: gameName(game),
+                            ref: {
+                              game_id: game.id, market: "prop", prop_id: p.id,
+                              side: overUnder === "Over" ? "over" : "under",
+                            },
                           })
                         }
                       />

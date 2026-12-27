@@ -18,6 +18,8 @@ Credits (free plan = 500 a month)
 - Odds:   1 credit per sport per call (we ask for 1 market, h2h/moneyline, in 1 region, US)
 - Live scores: 1 credit per sport per call. Only used when ESPN isn't scoring a game that
           is on: every 30 minutes, at most 8 a day.
+- Final scores: 2 credits per sport per call. Only used when a bet is waiting on a game that
+          should be over. They share the daily scores limit, and live scores leave room for them.
 - Player odds: 1 credit per stat per game (3 stats = 3 credits), saved for 6 hours
           and shared by every user, with a daily limit.
 Default: odds about 120 a month, plus player odds at most 12 a day (360) while ESPN works,
@@ -28,7 +30,7 @@ Settings (all optional, in backend/.env)
 ODDS_SPORTS=basketball_nba,americanfootball_nfl   which sports to pull (keys from GET /v4/sports)
 ODDS_REFRESH_HOURS=12                             how old saved data can get before refetching
 PROPS_DAILY_CREDITS=                              most credits a day for player odds (blank: 12, or 4 without ESPN)
-SCORES_DAILY_CREDITS=8                            most credits a day to spend on live scores
+SCORES_DAILY_CREDITS=8                            most credits a day to spend on live and final scores
 """
 import json
 import os
@@ -188,7 +190,10 @@ def save_odds(conn, rows: list[dict]) -> int:
             " VALUES (:game_id, :sport_key, :league, :home_team, :away_team, :commence_time,"
             " :home_odds, :away_odds, :bookmaker, :stamp, :id)"
             " ON CONFLICT(id) DO UPDATE SET"
-            " odds_event_id = excluded.odds_event_id, home_odds = excluded.home_odds,"
+            " odds_event_id = excluded.odds_event_id,"
+            # A rescheduled game: follow the new time, unless ESPN is tracking it.
+            " commence_time = CASE WHEN games.espn_id IS NULL THEN excluded.commence_time ELSE games.commence_time END,"
+            " home_odds = excluded.home_odds,"
             " away_odds = excluded.away_odds, bookmaker = excluded.bookmaker,"
             " odds_updated_at = excluded.odds_updated_at",
             {**r, "game_id": game_id, "stamp": stamp},
@@ -227,11 +232,11 @@ def save_scores(conn, rows: list[dict], sport_key: str) -> int:
 
 
 def _log(conn, sport_key: str, kind: str, ok: bool, saved: int = 0,
-         remaining: int | None = None, error: str | None = None) -> None:
+         remaining: int | None = None, error: str | None = None, credits: int = 1) -> None:
     conn.execute(
-        "INSERT INTO feed_runs (sport_key, kind, fetched_at, ok, games_saved, credits_remaining, error)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (sport_key, kind, db.now(), 1 if ok else 0, saved, remaining, error),
+        "INSERT INTO feed_runs (sport_key, kind, fetched_at, ok, games_saved, credits_remaining, error, credits)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (sport_key, kind, db.now(), 1 if ok else 0, saved, remaining, error, credits),
     )
 
 
@@ -250,7 +255,8 @@ def _is_due(conn, sport_key: str, kind: str, force: bool) -> bool:
     if not last["ok"]:
         return age >= RETRY_AFTER_FAILURE
     if kind == "scores":
-        return age >= LIVE_SCORES_EVERY and scores_spent_today(conn) < scores_daily_limit()
+        return age >= LIVE_SCORES_EVERY and (
+            scores_spent_today(conn) + 1 + FINALS_COST * len(_awaiting(conn, likely_over=False)) <= scores_daily_limit())
     return age >= refresh_interval()
 
 
@@ -267,7 +273,7 @@ def _midnight() -> str:
 
 def scores_spent_today(conn) -> int:
     return conn.execute(
-        "SELECT COUNT(*) FROM feed_runs WHERE kind = 'scores' AND ok = 1 AND fetched_at >= ?", (_midnight(),)
+        "SELECT COALESCE(SUM(credits), 0) FROM feed_runs WHERE kind = 'scores' AND ok = 1 AND fetched_at >= ?", (_midnight(),)
     ).fetchone()[0]
 
 
@@ -326,6 +332,67 @@ def refresh(force: bool = False) -> dict:
         return {"enabled": True, "results": results}
     finally:
         _refresh_lock.release()
+
+
+# ---------- Final scores, for settling bets ----------
+
+FINALS_COST = 2
+FINALS_DAYS = 3  # the furthest back the feed goes
+FINALS_EVERY = timedelta(minutes=30)
+# When a game is probably over. Asking sooner would waste credits.
+USUALLY_OVER = {"basketball_nba": timedelta(hours=2, minutes=40)}
+USUALLY_OVER_DEFAULT = timedelta(hours=3, minutes=25)
+
+
+def _awaiting(conn, likely_over: bool) -> list[str]:
+    """
+    Sports with a pending team bet on a game that isn't final but is probably over, or
+    (likely_over=False) is on now or starts within 12 hours, so credits can be kept for it.
+    """
+    now = datetime.now(timezone.utc)
+    found = []
+    for sport_key in sports():
+        wait = USUALLY_OVER.get(sport_key, USUALLY_OVER_DEFAULT) if likely_over else -timedelta(hours=12)
+        if conn.execute(
+            "SELECT 1 FROM bet_legs l JOIN games g ON g.id = l.game_id"
+            " LEFT JOIN bets b ON b.id = l.bet_id LEFT JOIN group_bets gb ON gb.id = l.group_bet_id"
+            " WHERE g.sport_key = ? AND l.market = 'moneyline' AND l.result IS NULL"
+            " AND COALESCE(b.status, gb.status) = 'pending' AND g.completed = 0"
+            " AND g.commence_time <= ? AND g.commence_time > ? LIMIT 1",
+            (sport_key, (now - wait).isoformat(timespec="seconds"),
+             (now - timedelta(days=FINALS_DAYS)).isoformat(timespec="seconds")),
+        ).fetchone():
+            found.append(sport_key)
+    return found
+
+
+def sports_awaiting_finals(likely_over: bool = True) -> list[str]:
+    with db.reading() as conn:
+        return _awaiting(conn, likely_over)
+
+
+def refresh_finals() -> None:
+    """Gets final scores for games that bets are waiting on. Never raises for a feed problem."""
+    if not api_key():
+        return
+    with _refresh_lock:
+        for sport_key in sports_awaiting_finals():
+            with db.reading() as conn:
+                last = conn.execute(
+                    "SELECT fetched_at FROM feed_runs WHERE sport_key = ? AND kind = 'scores' AND credits = ?"
+                    " ORDER BY id DESC LIMIT 1", (sport_key, FINALS_COST)).fetchone()
+                too_soon = last and datetime.now(timezone.utc) - datetime.fromisoformat(
+                    last["fetched_at"]) < FINALS_EVERY
+                if too_soon or scores_spent_today(conn) + FINALS_COST > scores_daily_limit():
+                    continue
+            try:
+                data, remaining = fetch_json(f"/sports/{sport_key}/scores/", {"daysFrom": FINALS_DAYS})
+                with db.writing() as conn:
+                    saved = save_scores(conn, parse_scores(data), sport_key)
+                    _log(conn, sport_key, "scores", True, saved, remaining, credits=FINALS_COST)
+            except FeedError as err:
+                with db.writing() as conn:
+                    _log(conn, sport_key, "scores", False, error=str(err), credits=FINALS_COST)
 
 
 # ---------- Player odds ----------

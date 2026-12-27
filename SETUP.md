@@ -124,6 +124,10 @@ from The Odds API instead, so the key is required. Live scores then update about
 minutes, up to 8 calls a day; rosters and player stats are missing; and player odds drop to
 one new game a day.
 
+**Settling:** team bets, parlays and group bets settle themselves once the final score is in
+(`backend/settlement.py` checks every 5 minutes). A tie returns the stake. Picks on players,
+postponed games, and bets placed before this feature still need an admin (`/bets/{id}/settle`).
+
 Betting closes when a game starts, and finished games get their final
 score. The code is in `backend/espn_feed.py`, `backend/odds_feed.py` and `backend/routers/games.py`; the table
 is in `database.py`.
@@ -134,7 +138,7 @@ is in `database.py`.
 cd ~/NSJ-Wager/backend
 source venv/bin/activate
 pip install pytest httpx         # first time only
-python -m pytest                 # should end with: 61 passed
+python -m pytest                 # should end with: 78 passed
 ```
 
 Run them before every push that touches `backend/`.

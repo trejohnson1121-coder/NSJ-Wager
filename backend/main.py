@@ -22,13 +22,17 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware
 
 import database as db  # noqa: E402
+import settlement  # noqa: E402
 from routers import auth, bets, games, group_bets, users, wallet  # noqa: E402
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.init_db()  # create tables + test data the first time
+    stop = settlement.start() if os.environ.get("AUTO_SETTLE", "true").lower() != "false" else None
     yield
+    if stop:
+        stop.set()
 
 
 app = FastAPI(title="NSJ Wager API", version="0.2.0", lifespan=lifespan)

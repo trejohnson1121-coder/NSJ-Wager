@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-BetStatus = Literal["pending", "won", "lost"]
+BetStatus = Literal["pending", "won", "lost", "push"]  # push = tie, stake returned
 
 
 # ---------- Users ----------
@@ -40,6 +40,14 @@ class Session(BaseModel):
 
 
 # ---------- Bets ----------
+class Pick(BaseModel):
+    """Exactly what was picked, so the server can check the odds and settle it."""
+    game_id: str
+    market: Literal["moneyline", "prop"] = "moneyline"
+    side: Literal["home", "away", "over", "under"]
+    prop_id: str | None = Field(None, description="For player picks: the id from GET /games/{id}/props")
+
+
 class BetCreate(BaseModel):
     """What the app sends when someone places a bet."""
     user_id: int
@@ -48,11 +56,18 @@ class BetCreate(BaseModel):
     pick: str = Field(examples=["Panthers"])
     amount: float = Field(gt=0)
     odds: float = Field(gt=1, examples=[2.1])
+    picks: list[Pick] = Field([], max_length=12, description="Without these, only an admin can settle the bet")
 
 
-class Bet(BetCreate):
+class Bet(BaseModel):
     """What the API sends back."""
     id: int
+    user_id: int
+    game: str
+    sport: str
+    pick: str
+    amount: float
+    odds: float
     status: BetStatus = "pending"
 
 
@@ -65,10 +80,18 @@ class GroupBetCreate(BaseModel):
     pick: str
     odds: float = Field(gt=1)
     buy_in: float = Field(gt=0, description="Amount each member puts in")
+    picks: list[Pick] = Field([], max_length=1)
 
 
-class GroupBet(GroupBetCreate):
+class GroupBet(BaseModel):
     id: int
+    name: str
+    creator_id: int
+    game: str
+    sport: str
+    pick: str
+    odds: float
+    buy_in: float
     members: list[int] = []
     total_amount: float = 0
     status: BetStatus = "pending"

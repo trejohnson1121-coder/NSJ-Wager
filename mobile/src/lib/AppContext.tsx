@@ -2,7 +2,7 @@
 // group bets, and the bet slip. Screens call useApp() to read it or change it.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { API_URL, ApiError, api, setAuthToken, type Bet, type GroupBet, type Transaction, type User } from "./api";
+import { API_URL, ApiError, api, setAuthToken, type Bet, type GroupBet, type Pick, type Transaction, type User } from "./api";
 import { isBettable, toGame, type BettableGame, type Game } from "./data";
 import { americanToDecimal, combineDecimalOdds } from "./odds";
 import { loadToken, saveToken } from "./session";
@@ -15,6 +15,7 @@ export type Selection = {
   id: string; // unique pick, e.g. "game-1-away"
   marketId: string; // the game or prop it belongs to, e.g. "game-1"
   gameId: string; // the real game, so the pick can be dropped when it starts
+  ref: Pick; // what the backend needs to settle it
   label: string; // what was picked, e.g. "Boston Celtics"
   game: string; // e.g. "Boston Celtics vs. Los Angeles Lakers"
   sport: string; // e.g. "NBA"
@@ -29,6 +30,7 @@ export type NewGroupBet = {
   pick: string;
   americanOdds: number;
   buyIn: number;
+  ref: Pick;
 };
 
 type AppState = {
@@ -192,8 +194,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const applySchedule = useCallback((next: Schedule) => {
     setSchedule(next);
     setSlip((current) => {
-      const open = current.filter((s) => next.games.some((g) => g.id === s.gameId));
-      return open.length === current.length ? current : open;
+      let changed = false;
+      const open = current.flatMap((s) => {
+        const game = next.games.find((g) => g.id === s.gameId);
+        if (!game) {
+          changed = true;
+          return [];
+        }
+        // Keep the slip's team odds in step with the latest ones.
+        const odds = s.ref.market === "prop" ? s.odds : s.ref.side === "home" ? game.homeOdds : game.awayOdds;
+        if (odds === s.odds) return [s];
+        changed = true;
+        return [{ ...s, odds }];
+      });
+      return changed ? open : current;
     });
   }, []);
 
@@ -233,18 +247,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [apply, currentUserId]);
 
-  // Keep live scores and odds fresh while the app is open.
+  // Keep scores, odds and settled bets fresh while the app is open.
   useEffect(() => {
     if (!currentUserId) return;
     let cancelled = false;
     const timer = setInterval(() => {
-      loadSchedule().then((next) => !cancelled && applySchedule(next), () => undefined);
+      loadAll(currentUserId).then((r) => {
+        if (!cancelled && (r.ok || r.loggedOut)) apply(r); // one missed update isn't worth an error
+      });
     }, SCHEDULE_REFRESH_MS);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [applySchedule, currentUserId]);
+  }, [apply, currentUserId]);
 
   // One pick per game/prop: tapping the same pick removes it,
   // tapping the other side of the same game swaps it in.
@@ -267,14 +283,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const placeBet = useCallback(
     async (stake: number) => {
       const isParlay = slip.length > 1;
-      const bet = await api.placeBet({
+      const bet = await api
+        .placeBet({
         user_id: currentUserId,
         game: slip.map((x) => x.game).join(" | "),
         sport: isParlay ? [...new Set(slip.map((x) => x.sport))].join(", ") : slip[0].sport,
         pick: slip.map((x) => x.label).join(" + "),
         amount: stake,
         odds: Number(slipDecimalOdds.toFixed(4)), // backend wants decimal odds
-      });
+        picks: slip.map((x) => x.ref),
+      })
+        .catch(async (err) => {
+          await refresh(); // the odds may have moved or a game started, so show the latest
+          throw err;
+        });
       setSlip([]);
       await refresh();
       return bet;
@@ -317,6 +339,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         pick: group.pick,
         odds: Number(americanToDecimal(group.americanOdds).toFixed(4)), // backend wants decimal odds
         buy_in: group.buyIn,
+        picks: [group.ref],
       });
       await refresh();
       return created;
