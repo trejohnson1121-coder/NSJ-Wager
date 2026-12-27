@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 import database as db
 import settlement
 from admin import require_admin
-from auth import current_user_id, must_be
+from auth import adult_user_id, current_user_id, must_be
 from models import Bet, BetCreate, SettleBet
 
 router = APIRouter(prefix="/bets", tags=["bets"])
@@ -18,27 +18,26 @@ def to_bet(row) -> Bet:
 
 
 @router.get("", response_model=list[Bet])
-def list_bets(user_id: int | None = None):
-    """All bets, or only one user's bets with ?user_id=1"""
+def list_bets(user_id: int | None = None, me: int = Depends(current_user_id)):
+    """Your own bets. (?user_id= is optional, and has to be you.)"""
+    must_be(me if user_id is None else user_id, me)
     with db.reading() as conn:
-        if user_id is None:
-            rows = conn.execute("SELECT * FROM bets ORDER BY id").fetchall()
-        else:
-            rows = conn.execute("SELECT * FROM bets WHERE user_id = ? ORDER BY id", (user_id,)).fetchall()
+        rows = conn.execute("SELECT * FROM bets WHERE user_id = ? ORDER BY id", (me,)).fetchall()
     return [to_bet(r) for r in rows]
 
 
 @router.get("/{bet_id}", response_model=Bet)
-def get_bet(bet_id: int):
+def get_bet(bet_id: int, me: int = Depends(current_user_id)):
     with db.reading() as conn:
         row = conn.execute("SELECT * FROM bets WHERE id = ?", (bet_id,)).fetchone()
     if not row:
         raise HTTPException(404, "Bet not found")
+    must_be(row["user_id"], me)
     return to_bet(row)
 
 
 @router.post("", response_model=Bet, status_code=201)
-def place_bet(data: BetCreate, me: int = Depends(current_user_id)):
+def place_bet(data: BetCreate, me: int = Depends(adult_user_id)):
     """
     Log-in required. Saves the bet and takes the stake out of the balance, as one all-or-nothing step.
     With `picks`, the server uses its own odds and the bet settles itself when the games are final.

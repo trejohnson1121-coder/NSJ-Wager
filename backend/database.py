@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS users (
     username      TEXT    NOT NULL UNIQUE,
     display_name  TEXT    NOT NULL,
     created_at    TEXT    NOT NULL,
-    password_hash TEXT                    -- see auth.py; NULL = can't log in
+    password_hash TEXT,                   -- see auth.py; NULL = can't log in
+    age_confirmed_at TEXT                 -- when they confirmed being 21+ (the birth date is never saved)
 );
 
 -- Log-in sessions (see auth.py). Only a hash of each token is stored.
@@ -350,6 +351,8 @@ def init_db() -> None:
         columns = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
         if "password_hash" not in columns:
             conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+        if "age_confirmed_at" not in columns:
+            conn.execute("ALTER TABLE users ADD COLUMN age_confirmed_at TEXT")
         # Databases made before live scores and players existed.
         columns = [r["name"] for r in conn.execute("PRAGMA table_info(games)")]
         for name in ("espn_id", "home_team_id", "away_team_id", "state", "status_detail", "odds_event_id"):
@@ -377,6 +380,9 @@ def init_db() -> None:
 def _give_test_users_a_password(conn) -> None:
     """Test users from before log-in existed get TEST_PASSWORD, so they can still log in."""
     from auth import hash_password
+
+    conn.execute("UPDATE users SET age_confirmed_at = ? WHERE age_confirmed_at IS NULL"
+                 " AND username IN ('joseph', 'shamar', 'navian')", (now(),))
 
     for row in conn.execute(
         "SELECT id FROM users WHERE password_hash IS NULL AND username IN ('joseph', 'shamar', 'navian')"

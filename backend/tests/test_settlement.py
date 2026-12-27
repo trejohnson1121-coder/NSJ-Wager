@@ -43,8 +43,13 @@ def bet(client, h, picks, odds, amount=10):
         "amount": amount, "odds": odds, "picks": picks})
 
 
+def bet_status(bet_id, table="bets"):
+    with db.reading() as conn:
+        return settlement.shown_status(conn.execute(f"SELECT * FROM {table} WHERE id = ?", (bet_id,)).fetchone())
+
+
 def status(client, r):
-    return client.get(f"/bets/{r.json()['id']}").json()["status"]
+    return bet_status(r.json()["id"])
 
 
 @pytest.fixture
@@ -156,7 +161,7 @@ def test_group_bet_pays_every_member_and_closes_at_the_start(client, h, games):
     assert late.status_code == 400 and "started" in late.json()["detail"]
     final("g1", 1, 2)
     settlement.settle_finished()
-    assert client.get(f"/group-bets/{g['id']}").json()["status"] == "won"
+    assert bet_status(g["id"], "group_bets") == "won"
     assert balance(client, 2) == balance(client, 3) == 105
 
 
@@ -251,7 +256,7 @@ def test_made_up_games_are_refunded_once(client):
     assert balance(client, 2) == 30
     assert settlement.refund_sample_bets() == 2 and settlement.refund_sample_bets() == 0
     assert balance(client, 2) == 90
-    assert {client.get(f"/bets/{i}").json()["status"] for i in (fake, parlay)} == {"push"}
+    assert {bet_status(i) for i in (fake, parlay)} == {"push"}
     assert ledger(client, 2)[0]["note"].startswith("Refund (sample game)")
 
 
@@ -259,7 +264,7 @@ def test_real_bets_are_never_refunded(client, h, games):
     same_teams = old_bet("Boston Celtics vs. Los Angeles Lakers", created=NEW)
     other = old_bet("Brooklyn Nets vs. New York Knicks", stake=1000)
     assert settlement.refund_sample_bets() == 0
-    assert {client.get(f"/bets/{i}").json()["status"] for i in (same_teams, other)} == {"pending"}
+    assert {bet_status(i) for i in (same_teams, other)} == {"pending"}
 
 
 def test_already_settled_bets_are_left_alone(client):
@@ -272,7 +277,7 @@ def test_made_up_group_bets_refund_every_member(client):
     with db.writing() as conn:
         conn.execute("UPDATE group_bets SET created_at = ?", (OLD,))
     assert settlement.refund_sample_bets() == 1
-    assert client.get("/group-bets/1").json()["status"] == "push"
+    assert bet_status(1, "group_bets") == "push"
     assert (balance(client, 2), balance(client, 3)) == (100, 100)
 
 

@@ -2,6 +2,7 @@
 Data shapes shared by the whole team.
 Change these in a pull request so the frontend knows what changed.
 """
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -18,6 +19,12 @@ class UserCreate(BaseModel):
 class User(UserCreate):
     id: int
     balance: float = 100.0  # fake starting balance for testing
+    age_confirmed: bool = Field(False, description="Has passed the 21+ check")
+
+
+class PublicUser(UserCreate):
+    """What other people can see about someone."""
+    id: int
 
 
 # ---------- Accounts (auth.py, routers/auth.py) ----------
@@ -26,6 +33,15 @@ class SignUp(BaseModel):
                           examples=["joseph"], description="Letters, numbers and _ only")
     display_name: str = Field(min_length=1, max_length=40, examples=["Joseph"])
     password: str = Field(min_length=8, max_length=128)
+    birth_date: date = Field(description="Checked for 21+, then thrown away. Never saved.")
+
+
+class ConfirmAge(BaseModel):
+    birth_date: date
+
+
+class DeleteAccount(BaseModel):
+    password: str
 
 
 class LogIn(BaseModel):

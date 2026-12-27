@@ -40,7 +40,11 @@ export interface User {
   username: string;
   display_name: string;
   balance: number;
+  age_confirmed?: boolean; // passed the 21+ check
 }
+
+/** What you can see about other people. */
+export type PublicUser = Omit<User, "balance" | "age_confirmed">;
 
 export interface Bet {
   id: number;
@@ -197,6 +201,7 @@ function errorMessage(err: { detail?: unknown }, status: number): string {
     const field = String(err.detail[0].loc[err.detail[0].loc.length - 1]).replace("_", " ");
     if (field === "password") return "Password must be at least 8 characters.";
     if (field === "username") return "Username must be 3–20 letters, numbers or _ (no spaces).";
+    if (field === "birth date") return "Enter your birth date as MM/DD/YYYY.";
     return `Check the ${field}.`;
   }
   return `Request failed: ${status}`;
@@ -224,12 +229,14 @@ const post = <T,>(path: string, body: unknown) =>
 export const api = {
   health: () => request<{ status: string }>("/health"),
 
-  getUsers: () => request<User[]>("/users"),
+  getUsers: () => request<PublicUser[]>("/users"),
   getUser: (id: number) => request<User>(`/users/${id}`),
 
   // Accounts
-  signUp: (username: string, displayName: string, password: string) =>
-    post<Session>("/auth/signup", { username, display_name: displayName, password }),
+  signUp: (username: string, displayName: string, password: string, birthDate: string) =>
+    post<Session>("/auth/signup", { username, display_name: displayName, password, birth_date: birthDate }),
+  confirmAge: (birthDate: string) => post<User>("/auth/confirm-age", { birth_date: birthDate }),
+  deleteAccount: (password: string) => post<void>("/auth/delete-account", { password }),
   logIn: (username: string, password: string) => post<Session>("/auth/login", { username, password }),
   logOut: () => post<void>("/auth/logout", {}),
   me: () => request<User>("/auth/me"),

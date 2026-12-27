@@ -144,7 +144,7 @@ is in `database.py`.
 cd ~/NSJ-Wager/backend
 source venv/bin/activate
 pip install pytest httpx         # first time only
-python -m pytest                 # should end with: 95 passed
+python -m pytest                 # should end with: 101 passed
 ```
 
 Run them before every push that touches `backend/`.
@@ -222,6 +222,7 @@ balance would be lost. Use a host with a persistent volume:
 | `ADMIN_KEY` | a long random secret: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `ODDS_API_KEY` | your Odds API key |
 | `ALLOWED_ORIGINS` | your website address, e.g. `https://nsj-wager.vercel.app` (add it after step 2) |
+| `TEAM_USERNAMES` | your team's usernames, comma-separated, so you can test whatever your age |
 | `SEED_TEST_USERS` | `false`, so the public server has no joseph/shamar/navian with the shared test password |
 
 Check it: `https://YOUR-BACKEND/health` → `{"status":"ok"}`.
@@ -248,6 +249,32 @@ Every push to `main` updates the live site. Other branches get preview links.
 
 Icons and the install settings are in `mobile/public/` (`manifest.json`, `icon-*.png`,
 `apple-touch-icon.png`, `index.html`).
+
+**21+.** Everyone passes an age check once: at sign-up, or the next time they open an older account.
+The birth date is checked and never saved. List your own usernames in `TEAM_USERNAMES`
+(comma-separated, in `.env` or the server's settings) so the team can test at any age.
+
+### 4. Make the Android app (APK)
+
+One time: create a free account at [expo.dev](https://expo.dev), then on a Mac:
+
+```bash
+cd ~/NSJ-Wager/mobile
+npm install
+npx eas-cli@latest login
+npx eas-cli@latest init                                   # links the project; commit the change to app.json
+```
+
+Every time you want a new version:
+
+```bash
+npx eas-cli@latest build --platform android --profile preview
+```
+
+Say **yes** when it offers to create a keystore. When it finishes it prints a link: open it on an
+Android phone to install. Settings are in `mobile/eas.json`, including the backend address.
+For Google Play, use `--profile production` instead. The stores also ask for a privacy policy
+link: `https://nsj-wager-mobile.vercel.app/privacy`.
 
 **Accounts.** People create their own account on the log-in page. Passwords are stored
 only as scrypt hashes, and the app sends a log-in token with every request. Placing bets,

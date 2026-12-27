@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 import database as db
-from auth import current_user_id, must_be
-from models import Transaction, User
+from auth import age_confirmed, current_user_id, must_be
+from models import PublicUser, Transaction, User
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -14,6 +14,7 @@ def load_user(conn, user_id: int) -> User:
     return User(
         id=row["id"], username=row["username"], display_name=row["display_name"],
         balance=db.to_dollars(db.balance_cents(conn, user_id)),  # always from the ledger
+        age_confirmed=age_confirmed(row),
     )
 
 
@@ -25,15 +26,18 @@ def to_transaction(row) -> Transaction:
     )
 
 
-@router.get("", response_model=list[User])
-def list_users():
+@router.get("", response_model=list[PublicUser])
+def list_users(_me: int = Depends(current_user_id)):
+    """Log-in required. Names only (for group bets): balances are private."""
     with db.reading() as conn:
-        ids = [r["id"] for r in conn.execute("SELECT id FROM users ORDER BY id")]
-        return [load_user(conn, i) for i in ids]
+        return [PublicUser(id=r["id"], username=r["username"], display_name=r["display_name"])
+                for r in conn.execute("SELECT * FROM users ORDER BY id")]
 
 
 @router.get("/{user_id}", response_model=User)
-def get_user(user_id: int):
+def get_user(user_id: int, me: int = Depends(current_user_id)):
+    """Your own account only."""
+    must_be(user_id, me)
     with db.reading() as conn:
         return load_user(conn, user_id)
 

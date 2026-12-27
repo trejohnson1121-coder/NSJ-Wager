@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { Link, router } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 
 import { Button, Card, Screen, Title, styles as ui } from "@/components/ui";
@@ -43,7 +43,15 @@ export default function HomeScreen() {
           {user ? `Logged in as @${user.username}` : "Logged in"}
         </Text>
         <Button kind="secondary" label="Log out" onPress={() => void logOut()} />
+        <View style={styles.links}>
+          <Link href="/privacy" style={styles.link}>Privacy policy</Link>
+          <Link href="/delete-account" style={styles.link}>Delete my account</Link>
+        </View>
       </Card>
+      <Text style={styles.disclaimer}>
+        For adults 21 and older. Simulated money only: nothing here can be bought or cashed out. If betting stops being
+        fun, call or text 1-800-MY-RESET (1-800-697-3738) for free, confidential help in the US.
+      </Text>
     </Screen>
   );
 }
@@ -54,6 +62,9 @@ const styles = StyleSheet.create({
   balanceNote: { color: "#CBB8E6", fontSize: 14 },
   row: { flexDirection: "row", gap: 12 },
   half: { flex: 1, gap: 8 },
+  links: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", marginTop: 6 },
+  link: { color: colors.primaryDark, textDecorationLine: "underline", paddingVertical: 12, fontSize: 14 },
+  disclaimer: { color: colors.muted, fontSize: 12, textAlign: "center", paddingHorizontal: 8 },
   cardTitle: { fontSize: 17, fontWeight: "800", color: colors.text },
   cardBody: { color: colors.muted, fontSize: 13, marginBottom: 4 },
 });

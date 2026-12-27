@@ -1,11 +1,12 @@
 // Log in or create an account. Everyone who isn't logged in is sent here
 // (see (tabs)/_layout.tsx), and logging in sends them on to Home.
-import { Redirect } from "expo-router";
+import { Link, Redirect } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from "react-native";
 
+import { BirthDateInput, toIsoDate } from "@/components/BirthDateInput";
 import { Button } from "@/components/ui";
 import { API_URL } from "@/lib/api";
 import { useApp } from "@/lib/AppContext";
@@ -19,6 +20,7 @@ export default function LoginScreen() {
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [birthDate, setBirthDate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -33,11 +35,13 @@ export default function LoginScreen() {
     const name = username.trim();
     if (!name || !password) return setError("Enter your username and password.");
     if (mode === "signup" && !displayName.trim()) return setError("Enter the name people will see.");
+    const isoDate = toIsoDate(birthDate);
+    if (mode === "signup" && !isoDate) return setError("Enter your birth date as MM/DD/YYYY.");
     setBusy(true);
     setError(null);
     try {
       if (mode === "login") await logIn(name, password);
-      else await signUp(name, displayName.trim(), password);
+      else await signUp(name, displayName.trim(), password, isoDate ?? "");
       // Success: currentUserId is set, so the Redirect above takes them to Home.
     } catch (err) {
       setError(
@@ -123,6 +127,16 @@ export default function LoginScreen() {
             returnKeyType="go"
           />
 
+          {isSignup && (
+            <>
+              <Text style={styles.label}>Birth date</Text>
+              <BirthDateInput value={birthDate} onChange={setBirthDate} />
+              <Text style={[styles.note, { textAlign: "left", marginTop: -6, marginBottom: 14 }]}>
+                You must be 21 or older. We check your birth date, then throw it away.
+              </Text>
+            </>
+          )}
+
           {error && <Text style={styles.error}>{error}</Text>}
 
           <View style={{ marginTop: 6 }}>
@@ -137,6 +151,8 @@ export default function LoginScreen() {
             <Text style={styles.note}>New accounts start with $100 in fake money. No real money, ever.</Text>
           )}
         </View>
+
+        <Link href="/privacy" style={styles.privacy}>Privacy policy</Link>
 
         {/* Only while developing: the test users made by the backend. */}
         {__DEV__ && (
@@ -169,5 +185,6 @@ const styles = StyleSheet.create({
   },
   error: { color: colors.accentDark, fontWeight: "700", marginBottom: 10 },
   note: { color: colors.muted, fontSize: 12, textAlign: "center", marginTop: 12 },
+  privacy: { color: colors.white, textDecorationLine: "underline", textAlign: "center", padding: 16 },
   devHint: { color: "#CBB8E6", fontSize: 12, textAlign: "center", marginTop: 16 },
 });

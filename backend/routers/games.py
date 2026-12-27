@@ -9,7 +9,7 @@ import odds_feed
 import settlement
 import stats
 from admin import require_admin
-from auth import current_user_id
+from auth import adult_user_id
 from models import Game, Insights, PlayerProps, TeamPlayers
 
 router = APIRouter(prefix="/games", tags=["games"])
@@ -130,7 +130,7 @@ def game_players(game_id: str):
 
 
 @router.get("/{game_id}/props", response_model=PlayerProps)
-def game_props(game_id: str, _me: int = Depends(current_user_id)):
+def game_props(game_id: str, _me: int = Depends(adult_user_id)):
     """Log-in required, because it can spend Odds API credits. Real player over/unders."""
     game = _saved_game(game_id)
     found = odds_feed.props_for(game)

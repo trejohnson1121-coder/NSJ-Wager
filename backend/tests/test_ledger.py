@@ -10,7 +10,8 @@ import database as db
 
 
 def balance(client, user_id):
-    return client.get(f"/users/{user_id}").json()["balance"]
+    with db.reading() as conn:
+        return db.to_dollars(db.balance_cents(conn, user_id))
 
 
 def ledger(client, user_id):
@@ -45,7 +46,7 @@ def test_cannot_bet_more_than_balance_and_nothing_is_saved(client, h):
                                    "pick": "A", "amount": 500, "odds": 2}, headers=h[2])
     assert r.status_code == 400
     assert len(ledger(client, 2)) == before
-    assert client.get("/bets?user_id=2").json() == []
+    assert client.get("/bets?user_id=2", headers=h[2]).json() == []
 
 
 def test_winning_bet_pays_stake_times_odds_once(client, h):
@@ -82,11 +83,11 @@ def test_cents_add_up_exactly(client, h):
 
 def test_sign_up_gives_starting_balance(client):
     r = client.post("/auth/signup", json={"username": "Tester", "display_name": "Test User",
-                                          "password": "longenough"})
+                                          "password": "longenough", "birth_date": "1990-01-01"})
     assert r.status_code == 201
     user = r.json()["user"]
     assert user["balance"] == 100 and user["username"] == "tester"
-    again = client.post("/auth/signup", json={"username": "tester", "display_name": "x", "password": "longenough"})
+    again = client.post("/auth/signup", json={"username": "tester", "display_name": "x", "password": "longenough", "birth_date": "1990-01-01"})
     assert again.status_code == 409
 
 
@@ -122,17 +123,17 @@ def test_data_survives_a_restart(db_path):
         c.post("/users/2/deposit", json={"amount": 50}, headers={"Authorization": f"Bearer {token}"})
     with TestClient(app) as c:          # "restart" the server on the same database file
         assert balance(c, 2) == 150
-        assert len(c.get("/users").json()) == 3   # test data isn't added twice
+        assert len(c.get("/users", headers={"Authorization": f"Bearer {token}"}).json()) == 3   # test data isn't added twice
 
 
-def test_frontend_contract_still_works(client):
+def test_frontend_contract_still_works(client, h):
     """The exact calls the current React app makes."""
     assert client.get("/health").json() == {"status": "ok"}
-    user = client.get("/users/1").json()
-    assert set(user) == {"id", "username", "display_name", "balance"}
-    bets = client.get("/bets?user_id=1").json()
+    user = client.get("/users/1", headers=h[1]).json()
+    assert set(user) == {"id", "username", "display_name", "balance", "age_confirmed"}
+    bets = client.get("/bets?user_id=1", headers=h[1]).json()
     assert bets[0]["pick"] == "Panthers" and bets[0]["amount"] == 10 and bets[0]["odds"] == 2.1
-    assert client.get("/group-bets").json()[0]["members"] == [1, 2, 3]
+    assert client.get("/group-bets", headers=h[1]).json()[0]["members"] == [1, 2, 3]
 
 
 # ---------- Admin-only endpoints (admin.py) ----------
@@ -159,7 +160,7 @@ def test_admin_key_locks_settling_and_refresh(client, h, monkeypatch):
     assert client.post("/group-bets/1/settle", json={"status": "won"}).status_code == 403
     assert client.post("/games/refresh").status_code == 403
     # Nothing was paid out by the refused calls.
-    assert client.get(f"/bets/{bet['id']}").json()["status"] == "pending"
+    assert client.get(f"/bets/{bet['id']}", headers=h[2]).json()["status"] == "pending"
 
     ok = client.post(url, json={"status": "won"}, headers={"X-Admin-Key": "s3cret"})
     assert ok.status_code == 200 and ok.json()["status"] == "won"

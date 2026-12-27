@@ -2,7 +2,7 @@
 // group bets, and the bet slip. Screens call useApp() to read it or change it.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { API_URL, ApiError, api, setAuthToken, type Bet, type GroupBet, type Pick, type Poll, type Transaction, type User } from "./api";
+import { API_URL, ApiError, api, setAuthToken, type Bet, type GroupBet, type Pick, type Poll, type PublicUser, type Transaction, type User } from "./api";
 import { isBettable, toGame, type BettableGame, type Game } from "./data";
 import { americanToDecimal, combineDecimalOdds } from "./odds";
 import { loadToken, saveToken } from "./session";
@@ -39,9 +39,11 @@ type AppState = {
   /** False until we've checked for a saved log-in, so screens don't flash the login page. */
   authReady: boolean;
   logIn: (username: string, password: string) => Promise<void>;
-  signUp: (username: string, displayName: string, password: string) => Promise<void>;
+  signUp: (username: string, displayName: string, password: string, birthDate: string) => Promise<void>;
   logOut: () => Promise<void>;
-  users: User[];
+  confirmAge: (birthDate: string) => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
+  users: PublicUser[];
   user: User | null;
   bets: Bet[];
   transactions: Transaction[];
@@ -100,7 +102,7 @@ type Loaded =
       bets: Bet[];
       transactions: Transaction[];
       groupBets: GroupBet[];
-      users: User[];
+      users: PublicUser[];
       schedule: Schedule;
     }
   | { ok: false; loggedOut: boolean };
@@ -126,7 +128,7 @@ async function loadAll(userId: number): Promise<Loaded> {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [currentUserId, setUserId] = useState(0);
   const [authReady, setAuthReady] = useState(false);
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<PublicUser[]>([]);
   const [user, setUser] = useState<User | null>(null);
   const [bets, setBets] = useState<Bet[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -183,8 +185,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const signUp = useCallback(
-    async (username: string, displayName: string, password: string) => {
-      const s = await api.signUp(username, displayName, password);
+    async (username: string, displayName: string, password: string, birthDate: string) => {
+      const s = await api.signUp(username, displayName, password, birthDate);
       await startSession(s.token, s.user.id);
     },
     [startSession],
@@ -216,6 +218,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return changed ? open : current;
     });
   }, []);
+
+  const confirmAge = useCallback(async (birthDate: string) => setUser(await api.confirmAge(birthDate)), []);
+
+  const deleteAccount = useCallback(
+    async (password: string) => {
+      await api.deleteAccount(password);
+      await clearSession();
+    },
+    [clearSession],
+  );
 
   // Puts freshly loaded data into state.
   const apply = useCallback((r: Loaded) => {
@@ -376,13 +388,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(
     () => ({
-      currentUserId, authReady, logIn, signUp, logOut, users,
+      currentUserId, authReady, logIn, signUp, logOut, confirmAge, deleteAccount, users,
       user, bets, transactions, groupBets, games, liveGames, polls, vote, backendError, loading, refresh,
       slip, toggleSelection, removeSelection, clearSlip, isSelected, slipDecimalOdds,
       placeBet, settleBet, deposit, withdraw,
       createGroupBet, joinGroupBet, settleGroupBet,
     }),
-    [currentUserId, authReady, logIn, signUp, logOut, users, user, bets, transactions, groupBets, games, liveGames, polls, vote, backendError,
+    [currentUserId, authReady, logIn, signUp, logOut, confirmAge, deleteAccount, users, user, bets, transactions, groupBets, games, liveGames, polls, vote, backendError,
      loading, refresh, slip, toggleSelection, removeSelection, clearSlip, isSelected,
      slipDecimalOdds, placeBet, settleBet, deposit, withdraw, createGroupBet, joinGroupBet,
      settleGroupBet],

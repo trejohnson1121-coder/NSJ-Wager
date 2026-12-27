@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
 import database as db
-from auth import current_user_id
+from auth import adult_user_id, current_user_id
 from models import Poll, Vote
 
 router = APIRouter(tags=["polls"])
@@ -27,7 +27,7 @@ def list_polls(me: int = Depends(current_user_id)):
 
 
 @router.post("/games/{game_id}/vote", response_model=Poll)
-def vote(game_id: str, data: Vote, me: int = Depends(current_user_id)):
+def vote(game_id: str, data: Vote, me: int = Depends(adult_user_id)):
     with db.writing() as conn:
         game = conn.execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
         if not game:
