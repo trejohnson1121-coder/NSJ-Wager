@@ -153,7 +153,7 @@ def test_nfl_box_score_combines_a_players_stats():
 def test_players_unavailable_is_a_clear_error(client, espn):
     client.get("/games")
     espn.fail = True
-    assert client.get("/games/espn-3/players").status_code == 503
+    assert client.get("/games/espn-3/players").status_code == 404
 
 
 # ---------- Both feeds together, and player odds ----------

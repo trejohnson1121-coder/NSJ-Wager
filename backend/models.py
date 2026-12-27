@@ -168,6 +168,23 @@ class TeamPlayers(BaseModel):
     players: list[Player]
 
 
+class PastValue(BaseModel):
+    date: str
+    opponent: str
+    value: float
+
+
+class PropTrend(BaseModel):
+    """How this player has done on this stat lately (stats.py)."""
+    last5: list[PastValue] = Field(description="Newest first")
+    last5_avg: float
+    season_avg: float
+    games_played: int
+    last5_over: int = Field(description="How many of the last five beat the line")
+    projection: float | None = None
+    lean: Literal["over", "under", "even"] | None = Field(None, description="None = under 5 games played")
+
+
 class PlayerProp(BaseModel):
     """A real sportsbook over/under on one player. Odds are American."""
     id: str
@@ -177,8 +194,53 @@ class PlayerProp(BaseModel):
     over_odds: int
     under_odds: int
     bookmaker: str
+    trend: PropTrend | None = None
 
 
 class PlayerProps(BaseModel):
     props: list[PlayerProp]
     message: str | None = Field(None, description="Why the list is empty")
+
+
+# ---------- Polls ----------
+class Vote(BaseModel):
+    side: Literal["home", "away"]
+
+
+class Poll(BaseModel):
+    game_id: str
+    home: int
+    away: int
+    mine: Literal["home", "away"] | None = None
+
+
+# ---------- Team form and predictions (stats.py) ----------
+class PastGame(BaseModel):
+    result: Literal["W", "L", "T"]
+    score: str = Field(examples=["114-102"])
+    home: bool
+    opponent: str
+    date: str
+
+
+class TeamForm(BaseModel):
+    side: Literal["home", "away"]
+    team: str
+    record: str = Field(examples=["18-11"])
+    last5: list[PastGame]
+    last5_scored: float
+    last5_allowed: float
+
+
+class Prediction(BaseModel):
+    """Chances of winning, in percent. An estimate from past results, not a promise."""
+    home: int
+    away: int
+    margin: float
+    odds_home: int | None = Field(None, description="The home team's chance according to the odds")
+
+
+class Insights(BaseModel):
+    teams: list[TeamForm]
+    prediction: Prediction | None = None
+    through: str | None = Field(None, description="Date of the newest game in the stats")

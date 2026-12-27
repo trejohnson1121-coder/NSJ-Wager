@@ -89,6 +89,40 @@ export interface TeamPlayers {
   players: ApiPlayer[];
 }
 
+/** How a player has done lately on the stat you can bet on. */
+export interface PropTrend {
+  last5: { date: string; opponent: string; value: number }[]; // newest first
+  last5_avg: number;
+  season_avg: number;
+  games_played: number;
+  last5_over: number;
+  projection: number | null;
+  lean: "over" | "under" | "even" | null;
+}
+
+export interface Poll {
+  game_id: string;
+  home: number;
+  away: number;
+  mine: "home" | "away" | null;
+}
+
+export interface TeamForm {
+  side: "home" | "away";
+  team: string;
+  record: string;
+  last5: { result: "W" | "L" | "T"; score: string; home: boolean; opponent: string; date: string }[];
+  last5_scored: number;
+  last5_allowed: number;
+}
+
+export interface Insights {
+  teams: TeamForm[];
+  /** Chances of winning, in percent. */
+  prediction: { home: number; away: number; margin: number; odds_home: number | null } | null;
+  through: string | null;
+}
+
 /** A real sportsbook over/under on one player. American odds. */
 export interface PlayerProp {
   id: string;
@@ -98,6 +132,7 @@ export interface PlayerProp {
   over_odds: number;
   under_odds: number;
   bookmaker: string;
+  trend?: PropTrend | null;
 }
 
 export interface GroupBet {
@@ -216,6 +251,12 @@ export const api = {
   getPlayers: (id: string) => request<TeamPlayers[]>(`/games/${encodeURIComponent(id)}/players`),
   getProps: (id: string) =>
     request<{ props: PlayerProp[]; message: string | null }>(`/games/${encodeURIComponent(id)}/props`),
+
+  getInsights: (id: string) => request<Insights>(`/games/${encodeURIComponent(id)}/insights`),
+
+  // Polls
+  getPolls: () => request<Poll[]>("/polls"),
+  vote: (id: string, side: "home" | "away") => post<Poll>(`/games/${encodeURIComponent(id)}/vote`, { side }),
 
   // Group bets
   getGroupBets: () => request<GroupBet[]>("/group-bets"),

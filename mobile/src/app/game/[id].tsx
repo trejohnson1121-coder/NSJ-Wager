@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, StyleSheet, Text, View } from "react-native";
 
 import { GameOdds, LiveBadge, Score } from "@/components/games";
+import { GameInsights, Poll, StatsCredit, Trend } from "@/components/insights";
 import { Button, Card, OddsButton, Pill, Screen, styles as ui } from "@/components/ui";
 import { useApp } from "@/lib/AppContext";
 import { api, type ApiPlayer, type PlayerProp, type TeamPlayers } from "@/lib/api";
@@ -94,9 +95,12 @@ function GameDetails({ id }: { id: string }) {
           )}
           {game.state === "pre" ? <Text style={styles.matchup}>{gameName(game)}</Text> : <Score game={game} />}
           {isBettable(game) && <GameOdds game={game} />}
+          {game.state !== "post" && <Poll game={game} />}
           {game.state === "in" && <Text style={[styles.muted, { marginTop: 10 }]}>Betting closed at the start.</Text>}
         </Card>
       )}
+
+      {game && <GameInsights game={game} />}
 
       {game && isBettable(game) && <PropsList game={game} />}
 
@@ -114,6 +118,7 @@ function GameDetails({ id }: { id: string }) {
         {shown?.players.length === 0 && <Text style={styles.muted}>No players listed yet.</Text>}
         {shown?.players.map((p, i) => <PlayerRow key={p.id} player={p} first={i === 0} />)}
       </Card>
+      <StatsCredit />
     </Screen>
   );
 }
@@ -125,7 +130,11 @@ function PlayerRow({ player, first }: { player: ApiPlayer; first: boolean }) {
       {player.headshot ? (
         <Image source={{ uri: player.headshot }} style={styles.photo} accessibilityLabel={player.name} />
       ) : (
-        <View style={styles.photo} />
+        <View style={[styles.photo, styles.initials]}>
+          <Text style={styles.initialsText}>
+            {player.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
+          </Text>
+        </View>
       )}
       <View style={{ flex: 1 }}>
         <Text style={styles.playerName}>{player.name}</Text>
@@ -211,6 +220,7 @@ function PropsList({ game }: { game: Game }) {
                     );
                   })}
                 </View>
+                {p.trend && <Trend trend={p.trend} line={p.line} />}
               </View>
             );
           })}
@@ -229,6 +239,8 @@ const styles = StyleSheet.create({
   prop: { paddingVertical: 12 },
   divider: { borderTopWidth: 1, borderTopColor: colors.border },
   photo: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.primaryLight },
+  initials: { alignItems: "center", justifyContent: "center" },
+  initialsText: { color: colors.primaryDark, fontWeight: "800", fontSize: 14 },
   playerName: { fontSize: 15, fontWeight: "700", color: colors.text },
   stats: { color: colors.primaryDark, fontSize: 13, fontWeight: "600", marginTop: 2 },
   injury: { color: colors.accentDark, fontSize: 12, fontWeight: "700" },

@@ -7,9 +7,10 @@ import database as db
 import espn_feed
 import odds_feed
 import settlement
+import stats
 from admin import require_admin
 from auth import current_user_id
-from models import Game, PlayerProps, TeamPlayers
+from models import Game, Insights, PlayerProps, TeamPlayers
 
 router = APIRouter(prefix="/games", tags=["games"])
 
@@ -92,7 +93,7 @@ def refresh_games():
 @router.get("/status")
 def feed_status():
     """Whether the feeds are on, which sports they pull, and how the last calls went."""
-    return {**odds_feed.status(), "espn": espn_feed.status()}
+    return {**odds_feed.status(), "espn": espn_feed.status(), "stats": stats.status()}
 
 
 def _saved_game(game_id: str):
@@ -111,17 +112,34 @@ def get_game(game_id: str):
 
 @router.get("/{game_id}/players", response_model=list[TeamPlayers])
 def game_players(game_id: str):
-    """Everyone on both teams (away first), with their stats once the game starts."""
+    """
+    Both teams' players (away first). From ESPN when it's available, with stats during the game;
+    otherwise everyone who played lately, with last-five averages.
+    """
     game = _saved_game(game_id)
-    if not game["espn_id"]:
+    if game["espn_id"]:
+        try:
+            return espn_feed.players_for(game)
+        except espn_feed.EspnError:
+            pass
+    with db.reading() as conn:
+        teams = stats.team_players(conn, game)
+    if not teams:
         raise HTTPException(404, "Players aren't available for this game yet")
-    try:
-        return espn_feed.players_for(game)
-    except espn_feed.EspnError:
-        raise HTTPException(503, "Players couldn't be loaded right now")
+    return teams
 
 
 @router.get("/{game_id}/props", response_model=PlayerProps)
 def game_props(game_id: str, _me: int = Depends(current_user_id)):
     """Log-in required, because it can spend Odds API credits. Real player over/unders."""
-    return odds_feed.props_for(_saved_game(game_id))
+    game = _saved_game(game_id)
+    found = odds_feed.props_for(game)
+    with db.reading() as conn:
+        return {**found, "props": [{**p, "trend": stats.prop_trend(conn, game, p)} for p in found["props"]]}
+
+
+@router.get("/{game_id}/insights", response_model=Insights)
+def game_insights(game_id: str):
+    """Both teams' last five games, and our estimate of who wins."""
+    with db.reading() as conn:
+        return stats.insights(conn, _saved_game(game_id))
