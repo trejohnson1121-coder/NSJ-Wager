@@ -41,9 +41,11 @@ export function toGame(g: ApiGame): Game {
   };
 }
 
+export const notStarted = (g: Game) => g.state === "pre" && new Date(g.startTime).getTime() > Date.now();
+
 /** Betting closes the moment a game starts. */
 export function isBettable(g: Game): g is BettableGame {
-  return g.state === "pre" && g.awayOdds !== null && g.homeOdds !== null && new Date(g.startTime).getTime() > Date.now();
+  return notStarted(g) && g.awayOdds !== null && g.homeOdds !== null;
 }
 
 export const gameName = (g: Game) => `${g.awayTeam} vs. ${g.homeTeam}`;

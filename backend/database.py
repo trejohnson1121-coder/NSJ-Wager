@@ -160,6 +160,34 @@ CREATE INDEX IF NOT EXISTS idx_bet_legs_game ON bet_legs(game_id, result);
 CREATE INDEX IF NOT EXISTS idx_bet_legs_bet ON bet_legs(bet_id);
 CREATE INDEX IF NOT EXISTS idx_bet_legs_group ON bet_legs(group_bet_id);
 
+-- Votes in "Who wins?" (routers/polls.py). One per person per game.
+CREATE TABLE IF NOT EXISTS poll_votes (
+    game_id           TEXT    NOT NULL,
+    user_id           INTEGER NOT NULL REFERENCES users(id),
+    side              TEXT    NOT NULL CHECK (side IN ('home', 'away')),
+    voted_at          TEXT    NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+);
+
+-- Real stats, one row per player per game played and per team per game (see stats.py).
+-- Replaced on every download, so never add anything else here.
+CREATE TABLE IF NOT EXISTS player_games (
+    sport_key TEXT NOT NULL, player_id TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL,
+    position TEXT, team_key TEXT NOT NULL, opponent TEXT NOT NULL, date TEXT NOT NULL,
+    points REAL, rebounds REAL, assists REAL, passing_yards REAL, rushing_yards REAL, receiving_yards REAL
+);
+CREATE INDEX IF NOT EXISTS idx_player_games_player ON player_games(sport_key, player_id, date);
+CREATE INDEX IF NOT EXISTS idx_player_games_name ON player_games(sport_key, name_key);
+CREATE INDEX IF NOT EXISTS idx_player_games_team ON player_games(sport_key, team_key, date);
+CREATE TABLE IF NOT EXISTS team_games (
+    sport_key TEXT NOT NULL, date TEXT NOT NULL, team_key TEXT NOT NULL, opponent TEXT NOT NULL,
+    home INTEGER NOT NULL, points_for INTEGER NOT NULL, points_against INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_team_games_team ON team_games(sport_key, team_key, date);
+CREATE TABLE IF NOT EXISTS stats_loads (
+    sport_key TEXT PRIMARY KEY, loaded_at TEXT NOT NULL, through TEXT NOT NULL  -- date of the newest game
+);
+
 -- One row per call to the feed, so we can cache (and see how many credits are left).
 CREATE TABLE IF NOT EXISTS feed_runs (
     id                INTEGER PRIMARY KEY,
@@ -202,7 +230,7 @@ def utc_stamp(stamp) -> str | None:
     return parsed.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
-def _team_key(name: str) -> str:
+def team_key(name: str) -> str:
     """The feeds spell some teams differently, e.g. 'LA Clippers' / 'Los Angeles Clippers'."""
     return "".join(c for c in name.lower().replace("los angeles", "la") if c.isalnum())
 
@@ -215,7 +243,7 @@ def find_game(conn, sport_key: str, home: str, away: str, start: str) -> str | N
         (sport_key, (begins - timedelta(hours=12)).isoformat(timespec="seconds"),
          (begins + timedelta(hours=12)).isoformat(timespec="seconds")),
     ):
-        if (_team_key(row["home_team"]), _team_key(row["away_team"])) == (_team_key(home), _team_key(away)):
+        if (team_key(row["home_team"]), team_key(row["away_team"])) == (team_key(home), team_key(away)):
             return row["id"]
     return None
 

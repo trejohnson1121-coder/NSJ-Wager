@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { Poll } from "@/components/insights";
 import { GameOdds, LiveBadge, Score } from "@/components/games";
 import { Button, Card, Pill, Screen, styles as ui } from "@/components/ui";
 import { useApp } from "@/lib/AppContext";
@@ -60,6 +61,7 @@ export default function SportsScreen() {
                 <LiveBadge detail={g.statusDetail} />
               </View>
               <Score game={g} />
+              <Poll game={g} />
               <View style={styles.more}>
                 <Button kind="small" label="Players and stats" onPress={() => openGame(g.id)} />
               </View>
@@ -80,10 +82,11 @@ export default function SportsScreen() {
           </Text>
           <Text style={styles.matchup}>{gameName(g)}</Text>
           {tab === "games" && <GameOdds game={g} />}
+          {tab === "games" && <Poll game={g} />}
           <View style={tab === "games" && styles.more}>
             <Button
               kind="small"
-              label={tab === "games" ? "Players" : "View player odds"}
+              label={tab === "games" ? "Prediction, form and players" : "View player odds"}
               onPress={() => openGame(g.id)}
             />
           </View>

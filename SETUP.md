@@ -124,6 +124,12 @@ from The Odds API instead, so the key is required. Live scores then update about
 minutes, up to 8 calls a day; rosters and player stats are missing; and player odds drop to
 one new game a day.
 
+**Stats, predictions and polls:** `backend/stats.py` downloads every NBA and NFL player's game logs
+every 6 hours from SportsDataverse and nflverse (free, no key, CC BY 4.0, so keep the credit line in
+the app). They power last-five averages, player lists and predictions. How the predictions work, and
+how accurate they were on past games, is explained at the top of that file. Polls are in
+`backend/routers/polls.py`: one vote per person per game, until it starts.
+
 **Settling:** team bets, parlays and group bets settle themselves once the final score is in
 (`backend/settlement.py` checks every 5 minutes). A tie returns the stake. Picks on players,
 postponed games, and bets placed before this feature still need an admin (`/bets/{id}/settle`).
@@ -138,7 +144,7 @@ is in `database.py`.
 cd ~/NSJ-Wager/backend
 source venv/bin/activate
 pip install pytest httpx         # first time only
-python -m pytest                 # should end with: 83 passed
+python -m pytest                 # should end with: 95 passed
 ```
 
 Run them before every push that touches `backend/`.
