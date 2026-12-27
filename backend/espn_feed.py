@@ -23,6 +23,8 @@ from zoneinfo import ZoneInfo
 
 import database as db
 
+# Says honestly who is calling. If ESPN refuses anyway, we accept that and use odds_feed.py.
+USER_AGENT = "NSJ-Wager/1.0 (student project; https://github.com/trejohnson1121-coder/NSJ-Wager)"
 BASE_URL = "https://site.api.espn.com/apis/site/v2/sports"
 
 # our sport key -> (ESPN path, league name the app shows)
@@ -48,7 +50,8 @@ class EspnError(Exception):
 
 def fetch_json(path: str) -> dict:
     """Calls ESPN. Tests replace this function with saved responses."""
-    request = urllib.request.Request(f"{BASE_URL}/{path}", headers={"Accept": "application/json"})
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+    request = urllib.request.Request(f"{BASE_URL}/{path}", headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
             data = json.load(response)
@@ -175,7 +178,9 @@ def _paths(sport_key: str) -> list[str]:
 
 
 def _wait_seconds(sport_key: str) -> int:
-    """Refetch quickly while a saved game should be on."""
+    """Refetch quickly while a saved game should be on, but not while ESPN is refusing us."""
+    if _last_error.get(sport_key):
+        return IDLE_SECONDS
     now = datetime.now(timezone.utc)
     with db.reading() as conn:
         on = conn.execute(
@@ -206,6 +211,11 @@ def refresh(force: bool = False) -> None:
                 _last_error[sport_key] = str(err)
     finally:
         _refresh_lock.release()
+
+
+def working() -> bool:
+    """True once ESPN has answered for every sport."""
+    return all(sport in _last_try and not _last_error.get(sport) for sport in SPORTS)
 
 
 def status() -> dict:

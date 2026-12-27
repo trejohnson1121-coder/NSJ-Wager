@@ -1,5 +1,5 @@
 """Real games, odds and players for the app (espn_feed.py and odds_feed.py)."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -13,13 +13,30 @@ from models import Game, PlayerProps, TeamPlayers
 router = APIRouter(prefix="/games", tags=["games"])
 
 
+# With no score yet, a started game is assumed to be on for about this long.
+USUAL_LENGTH = timedelta(hours=3)
+
+
+def _ago(length: timedelta) -> str:
+    return (datetime.now(timezone.utc) - length).isoformat(timespec="seconds")
+
+
+def _state(row) -> str:
+    if row["completed"]:
+        return "post"
+    if (row["state"] or "pre") == "pre" and _ago(USUAL_LENGTH) < row["commence_time"] <= db.now():
+        return "in"  # started, but no feed has reported on it yet
+    return row["state"] or "pre"
+
+
 def to_game(row) -> Game:
     return Game(
         id=row["id"], league=row["league"], sport_key=row["sport_key"],
         home_team=row["home_team"], away_team=row["away_team"], commence_time=row["commence_time"],
         home_odds=row["home_odds"], away_odds=row["away_odds"], bookmaker=row["bookmaker"],
         odds_updated_at=row["odds_updated_at"], completed=bool(row["completed"]),
-        home_score=row["home_score"], away_score=row["away_score"], state=row["state"] or "pre", status_detail=row["status_detail"],
+        home_score=row["home_score"], away_score=row["away_score"], state=_state(row), status_detail=row["status_detail"],
+        scores_updated_at=row["scores_updated_at"],
     )
 
 
@@ -53,12 +70,13 @@ def list_games(league: str | None = None, include_started: bool = False):
 def live_games():
     """Games being played right now, with the score and clock. Betting on them is closed."""
     espn_feed.refresh()
-    oldest = (datetime.now(timezone.utc) - espn_feed.MAX_GAME_LENGTH).isoformat(timespec="seconds")
+    odds_feed.refresh()  # scores the games ESPN isn't covering
     with db.reading() as conn:
         rows = conn.execute(
-            "SELECT * FROM games WHERE state = 'in' AND commence_time > ? ORDER BY commence_time, id", (oldest,)
+            "SELECT * FROM games WHERE commence_time > ? AND commence_time <= ? ORDER BY commence_time, id",
+            (_ago(espn_feed.MAX_GAME_LENGTH), db.now()),
         ).fetchall()
-    return [to_game(r) for r in rows]
+    return [g for g in map(to_game, rows) if g.state == "in"]
 
 
 @router.post("/refresh", dependencies=[Depends(require_admin)])

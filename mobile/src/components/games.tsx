@@ -48,19 +48,28 @@ export function LiveBadge({ detail }: { detail: string | null }) {
 
 /** Both teams with their scores, leader in bold. */
 export function Score({ game }: { game: Game }) {
-  const away = game.awayScore ?? 0;
-  const home = game.homeScore ?? 0;
+  const away = game.awayScore;
+  const home = game.homeScore;
+  const known = away !== null && home !== null;
+  // Without a game clock the score can be a while old, so say when it's from.
+  const asOf = known && game.state === "in" && !game.statusDetail && game.scoreTime ? new Date(game.scoreTime) : null;
   return (
     <View style={{ gap: 4, marginTop: 8 }}>
       {[
-        { team: game.awayTeam, score: away, leads: away > home },
-        { team: game.homeTeam, score: home, leads: home > away },
+        { team: game.awayTeam, score: away, leads: known && away > home },
+        { team: game.homeTeam, score: home, leads: known && home > away },
       ].map((r) => (
         <View key={r.team} style={styles.scoreRow}>
           <Text style={[styles.team, r.leads && styles.leads]} numberOfLines={1}>{r.team}</Text>
-          <Text style={[styles.score, r.leads && styles.leads]}>{r.score}</Text>
+          <Text style={[styles.score, r.leads && styles.leads]}>{r.score ?? "–"}</Text>
         </View>
       ))}
+      {!known && <Text style={styles.book}>Score not available yet</Text>}
+      {asOf && (
+        <Text style={styles.book}>
+          Score as of {asOf.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+        </Text>
+      )}
     </View>
   );
 }

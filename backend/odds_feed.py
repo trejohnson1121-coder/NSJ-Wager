@@ -16,17 +16,19 @@ How it works
 Credits (free plan = 500 a month)
 ---------------------------------
 - Odds:   1 credit per sport per call (we ask for 1 market, h2h/moneyline, in 1 region, US)
-- Scores: 2 credits per sport per call (daysFrom=1, to get games that just finished).
-          Skipped for games ESPN is already scoring, so normally this costs nothing.
+- Live scores: 1 credit per sport per call. Only used when ESPN isn't scoring a game that
+          is on: every 30 minutes, at most 8 a day.
 - Player odds: 1 credit per stat per game (3 stats = 3 credits), saved for 6 hours
           and shared by every user, with a daily limit.
-Default: odds about 120 a month + player odds at most 12 a day (360) = under 500.
+Default: odds about 120 a month, plus player odds at most 12 a day (360) while ESPN works,
+or scores 8 a day (240) and player odds 4 a day (120) while it doesn't. Both stay under 500.
 
 Settings (all optional, in backend/.env)
 ----------------------------------------
 ODDS_SPORTS=basketball_nba,americanfootball_nfl   which sports to pull (keys from GET /v4/sports)
 ODDS_REFRESH_HOURS=12                             how old saved data can get before refetching
-PROPS_DAILY_CREDITS=12                            most credits a day to spend on player odds
+PROPS_DAILY_CREDITS=                              most credits a day for player odds (blank: 12, or 4 without ESPN)
+SCORES_DAILY_CREDITS=8                            most credits a day to spend on live scores
 """
 import json
 import os
@@ -37,6 +39,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import database as db
+import espn_feed
 
 DEFAULT_BASE_URL = "https://api.the-odds-api.com/v4"
 
@@ -53,6 +56,10 @@ LEAGUES = {
 }
 DEFAULT_SPORTS = "basketball_nba,americanfootball_nfl"
 RETRY_AFTER_FAILURE = timedelta(minutes=10)  # don't hammer the feed while it's down
+
+LIVE_SCORES_EVERY = timedelta(minutes=30)
+# Games ESPN isn't keeping up to date, so this feed may score them.
+NOT_ON_ESPN = "(espn_id IS NULL OR COALESCE(scores_updated_at, '') < :stale)"
 
 _refresh_lock = threading.Lock()  # only one refresh at a time
 
@@ -159,6 +166,7 @@ def parse_scores(items: list) -> list[dict]:
         rows.append({
             "id": item["id"],
             "completed": 1 if item.get("completed") else 0,
+            "live": 1 if item.get("scores") and not item.get("completed") else 0,
             "home_score": _score(item, item.get("home_team")),
             "away_score": _score(item, item.get("away_team")),
         })
@@ -188,18 +196,33 @@ def save_odds(conn, rows: list[dict]) -> int:
     return len(rows)
 
 
-def save_scores(conn, rows: list[dict]) -> int:
-    """Updates scores on games we already have; ignores games we never saved."""
+def _stale() -> str:
+    return (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(timespec="seconds")
+
+
+def save_scores(conn, rows: list[dict], sport_key: str) -> int:
+    """
+    Updates scores on games we already have; ignores games we never saved.
+    The feed lists live and upcoming games, so a started game that's missing is over.
+    """
     stamp = db.now()
     saved = 0
     for r in rows:
         cur = conn.execute(
             "UPDATE games SET completed = :completed, home_score = :home_score,"
-            " away_score = :away_score, scores_updated_at = :stamp"
-            " WHERE odds_event_id = :id AND espn_id IS NULL",  # ESPN's scores are fresher
-            {**r, "stamp": stamp},
+            " away_score = :away_score, scores_updated_at = :stamp, status_detail = NULL,"
+            " state = CASE WHEN :completed THEN 'post' WHEN :live THEN 'in' ELSE state END"
+            f" WHERE odds_event_id = :id AND {NOT_ON_ESPN}",
+            {**r, "stamp": stamp, "stale": _stale()},
         )
         saved += cur.rowcount
+    listed = {r["id"] for r in rows}
+    for game in conn.execute(
+        "SELECT id, odds_event_id FROM games WHERE sport_key = :sport AND state = 'in'"
+        f" AND odds_event_id IS NOT NULL AND {NOT_ON_ESPN}", {"sport": sport_key, "stale": _stale()},
+    ).fetchall():
+        if game["odds_event_id"] not in listed:
+            conn.execute("UPDATE games SET state = 'post' WHERE id = ?", (game["id"],))
     return saved
 
 
@@ -224,15 +247,37 @@ def _is_due(conn, sport_key: str, kind: str, force: bool) -> bool:
     if last is None:
         return True
     age = datetime.now(timezone.utc) - datetime.fromisoformat(last["fetched_at"])
-    return age >= (refresh_interval() if last["ok"] else RETRY_AFTER_FAILURE)
+    if not last["ok"]:
+        return age >= RETRY_AFTER_FAILURE
+    if kind == "scores":
+        return age >= LIVE_SCORES_EVERY and scores_spent_today(conn) < scores_daily_limit()
+    return age >= refresh_interval()
+
+
+def scores_daily_limit() -> int:
+    try:
+        return int(os.environ.get("SCORES_DAILY_CREDITS") or 8)
+    except ValueError:
+        return 8
+
+
+def _midnight() -> str:
+    return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0).isoformat(timespec="seconds")
+
+
+def scores_spent_today(conn) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM feed_runs WHERE kind = 'scores' AND ok = 1 AND fetched_at >= ?", (_midnight(),)
+    ).fetchone()[0]
 
 
 def _has_started_games(conn, sport_key: str) -> bool:
     """Scores cost credits, so only ask when a saved game in this sport has started."""
     row = conn.execute(
-        "SELECT 1 FROM games WHERE sport_key = ? AND espn_id IS NULL AND completed = 0"
-        " AND commence_time <= ? LIMIT 1",
-        (sport_key, db.now()),
+        "SELECT 1 FROM games WHERE sport_key = :sport AND completed = 0 AND COALESCE(state, 'pre') != 'post'"
+        f" AND commence_time <= :now AND commence_time > :oldest AND {NOT_ON_ESPN} LIMIT 1",
+        {"sport": sport_key, "now": db.now(), "stale": _stale(),
+         "oldest": (datetime.now(timezone.utc) - espn_feed.MAX_GAME_LENGTH).isoformat(timespec="seconds")},
     ).fetchone()
     return row is not None
 
@@ -268,9 +313,9 @@ def refresh(force: bool = False) -> dict:
                             saved = save_odds(conn, rows)
                             _log(conn, sport_key, kind, True, saved, remaining)
                     else:
-                        data, remaining = fetch_json(f"/sports/{sport_key}/scores/", {"daysFrom": 1})
+                        data, remaining = fetch_json(f"/sports/{sport_key}/scores/", {})
                         with db.writing() as conn:
-                            saved = save_scores(conn, parse_scores(data))
+                            saved = save_scores(conn, parse_scores(data), sport_key)
                             _log(conn, sport_key, kind, True, saved, remaining)
                     results.append({"sport": sport_key, "kind": kind, "ok": True, "saved": saved,
                                     "credits_remaining": remaining})
@@ -296,16 +341,17 @@ _props_lock = threading.Lock()  # so two people opening one game don't pay twice
 
 
 def props_daily_limit() -> int:
+    # While ESPN is down, live scores need some of the credits too.
+    default = 12 if espn_feed.working() else 4
     try:
-        return int(os.environ.get("PROPS_DAILY_CREDITS", "12"))
+        return int(os.environ.get("PROPS_DAILY_CREDITS") or default)
     except ValueError:
-        return 12
+        return default
 
 
 def props_spent_today(conn) -> int:
-    midnight = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0).isoformat(timespec="seconds")
     return conn.execute(
-        "SELECT COALESCE(SUM(credits), 0) FROM prop_calls WHERE fetched_at >= ?", (midnight,)
+        "SELECT COALESCE(SUM(credits), 0) FROM prop_calls WHERE fetched_at >= ?", (_midnight(),)
     ).fetchone()[0]
 
 
@@ -386,11 +432,13 @@ def status() -> dict:
         ).fetchall()
         games = conn.execute("SELECT COUNT(*) FROM games").fetchone()[0]
         spent = props_spent_today(conn)
+        scores_today = scores_spent_today(conn)
     return {
         "enabled": api_key() is not None,
         "sports": sports(),
         "refresh_hours": refresh_interval().total_seconds() / 3600,
         "games": games,
+        "scores_credits_today": scores_today,
         "player_odds_credits_today": spent,
         "player_odds_daily_limit": props_daily_limit(),
         "recent_calls": [dict(r) for r in runs],

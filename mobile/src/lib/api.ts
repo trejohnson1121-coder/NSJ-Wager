@@ -62,6 +62,7 @@ export interface ApiGame {
   away_score: number | null;
   state?: "pre" | "in" | "post"; // "in" = being played right now
   status_detail?: string | null; // e.g. "9:53 - 4th"
+  scores_updated_at?: string | null;
 }
 
 export interface ApiPlayer {

@@ -125,6 +125,7 @@ class Game(BaseModel):
     source: Literal["live"] = "live"
     state: Literal["pre", "in", "post"] = Field("pre", description="'in' = being played right now")
     status_detail: str | None = Field(None, examples=["9:53 - 4th"])
+    scores_updated_at: str | None = None
 
 
 class Player(BaseModel):
