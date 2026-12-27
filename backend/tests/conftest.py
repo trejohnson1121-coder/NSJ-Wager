@@ -11,6 +11,7 @@ os.environ["ODDS_API_KEY"] = ""
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import database as db  # noqa: E402
+import espn_feed  # noqa: E402
 import odds_feed  # noqa: E402
 
 
@@ -20,6 +21,9 @@ def no_network(monkeypatch):
     def blocked(*args, **kwargs):
         raise AssertionError("A test tried to call the real Odds API")
     monkeypatch.setattr(odds_feed, "fetch_json", blocked)
+    # ESPN is always on in the app, so by default it answers "no games".
+    monkeypatch.setattr(espn_feed, "fetch_json", lambda path: {"events": []})
+    espn_feed.reset()
 
 
 @pytest.fixture
@@ -30,12 +34,29 @@ def db_path(tmp_path, monkeypatch):
     return path
 
 
+def add_test_bets():
+    """A $10 bet for Joseph and a $10 group bet with everyone. Only tests have these."""
+    with db.writing() as conn:
+        bet = conn.execute(
+            "INSERT INTO bets (user_id, game, sport, pick, amount_cents, odds, created_at)"
+            " VALUES (1, 'Panthers vs Falcons', 'NFL', 'Panthers', 1000, 2.1, ?)", (db.now(),)).lastrowid
+        db.record(conn, 1, "bet_stake", -1000, bet_id=bet)
+        group = conn.execute(
+            "INSERT INTO group_bets (name, creator_id, game, sport, pick, odds, buy_in_cents, created_at)"
+            " VALUES ('Sunday squad', 1, 'Panthers vs Falcons', 'NFL', 'Panthers', 2.1, 1000, ?)",
+            (db.now(),)).lastrowid
+        for member in (1, 2, 3):
+            conn.execute("INSERT INTO group_bet_members VALUES (?, ?, ?)", (group, member, db.now()))
+            db.record(conn, member, "group_buy_in", -1000, group_bet_id=group)
+
+
 @pytest.fixture
 def client(db_path):
     from fastapi.testclient import TestClient
     from main import app
 
     with TestClient(app) as c:  # runs startup, which creates tables + test users
+        add_test_bets()
         yield c
 
 

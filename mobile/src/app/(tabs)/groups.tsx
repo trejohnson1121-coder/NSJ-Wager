@@ -7,7 +7,7 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 import { Button, Card, OddsButton, Screen, Title, styles as ui } from "@/components/ui";
 import type { GroupBet } from "@/lib/api";
 import { useApp, type NewGroupBet } from "@/lib/AppContext";
-import { formatStart, type Game } from "@/lib/data";
+import { formatStart, type BettableGame } from "@/lib/data";
 import { americanToDecimal, decimalToAmerican, formatAmerican, money } from "@/lib/odds";
 import { colors } from "@/theme";
 
@@ -172,7 +172,7 @@ function GroupCard({
 function CreateForm({
   games, balance, onCancel, onCreate,
 }: {
-  games: Game[];
+  games: BettableGame[];
   balance: number;
   onCancel: () => void;
   onCreate: (group: NewGroupBet) => void;
@@ -214,6 +214,7 @@ function CreateForm({
       />
 
       <Text style={styles.inputLabel}>Pick a side</Text>
+      {games.length === 0 && <Text style={styles.formGame}>No upcoming games right now.</Text>}
       {games.map((g) => {
         const gameName = `${g.awayTeam} vs. ${g.homeTeam}`;
         return (

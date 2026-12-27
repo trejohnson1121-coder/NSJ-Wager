@@ -78,11 +78,12 @@ The first start creates `backend/nsj_wager.db` with three test users:
 
 | ID | User | Starting balance |
 |---|---|---|
-| 1 | Joseph | $80.00 |
-| 2 | Shamar | $90.00 |
-| 3 | Navian | $90.00 |
+| 1 | Joseph | $100.00 |
+| 2 | Shamar | $100.00 |
+| 3 | Navian | $100.00 |
 
-(Everyone gets a $100 sign-up bonus; the seeded sample bet and group bet bring it down.)
+(Everyone gets a $100 sign-up bonus. A database made before this change still has the old
+made-up "Panthers vs Falcons" bets; reset it, below, to clear them.)
 
 **Logging in:** the app opens on a log-in page. Use username `joseph`, `shamar` or `navian`
 with the password **`nsjwager123`**, or tap **Create account** to make a new one.
@@ -91,10 +92,17 @@ Your log-in is remembered until you tap **Log out** on Home (or after 30 days).
 **Reset the database:** stop the server (Ctrl+C), run `rm nsj_wager.db`, start it again.
 The database file is never committed (it's in `.gitignore`) — everyone has their own.
 
-## Real games and odds (Shamar)
+## Real games, players and odds (Shamar)
 
-Without a key, the app shows 6 **sample games** (marked "Sample odds"). To pull
-real games, odds and scores from [The Odds API](https://the-odds-api.com):
+The app only shows real games. There are no sample games or made-up odds.
+
+**Works right away, no key:** `backend/espn_feed.py` reads ESPN's public feed for live
+NBA and NFL games (score, quarter, clock), upcoming games with DraftKings moneylines,
+and every player on both teams with their stats during the game. ESPN doesn't document
+this feed, so if it ever changes, check `espn` in <http://localhost:8000/games/status>.
+
+**Needs a key: odds on players** (e.g. LeBron over/under 22.5 points), from
+[The Odds API](https://the-odds-api.com):
 
 1. Sign up for the free **Starter** plan (500 credits a month, no card) and copy your key from the email.
 2. Create your `.env` and paste the key after `ODDS_API_KEY=`:
@@ -104,18 +112,15 @@ real games, odds and scores from [The Odds API](https://the-odds-api.com):
    open -e .env          # opens it in TextEdit
    ```
    `.env` is in `.gitignore`. **Never commit it or paste the key in GitHub.**
-3. Restart the backend (Ctrl+C, then the `uvicorn` command). Open the app: the Sports
-   tab now shows real NBA and NFL games with "Odds from DraftKings" (or another book).
-4. Check how it's going at <http://localhost:8000/games/status>: which calls ran,
-   how many credits are left, and any error from the API.
+3. Restart the backend (Ctrl+C, then the `uvicorn` command), then open an upcoming game.
+4. <http://localhost:8000/games/status> shows recent calls, credits left and any error.
 
-**How credits are spent:** the backend saves games in the `games` table and only calls
-the API again when the saved odds are older than 12 hours, so opening the app is free.
-With NBA + NFL that's about 360 credits a month. `POST /games/refresh` forces a fetch
-(it uses credits). Change sports or timing in `.env` (see `.env.example`).
+**How credits are spent:** game odds use about 120 a month. Opening a game's player odds
+costs up to 3, then everyone shares the saved copy for 6 hours. `PROPS_DAILY_CREDITS=12`
+caps that at about 4 games a day, which keeps the month under 500. Raise it on a paid plan.
 
-Betting closes when a game starts, and finished games get their final score from the
-API. The code is in `backend/odds_feed.py` and `backend/routers/games.py`; the table
+Betting closes when a game starts, and finished games get their final
+score. The code is in `backend/espn_feed.py`, `backend/odds_feed.py` and `backend/routers/games.py`; the table
 is in `database.py`.
 
 ## 4. Run the tests
@@ -124,7 +129,7 @@ is in `database.py`.
 cd ~/NSJ-Wager/backend
 source venv/bin/activate
 pip install pytest httpx         # first time only
-python -m pytest                 # should end with: 27 passed
+python -m pytest                 # should end with: 55 passed
 ```
 
 Run them before every push that touches `backend/`.
@@ -268,7 +273,8 @@ Never commit `venv/`, `node_modules/`, `.env` or `*.db` — `.gitignore` already
 | Folders missing after `git pull` | You're on an old branch. `git checkout main && git pull` |
 | `git push` rejected | Someone pushed first: `git pull --no-rebase`, then push (if an editor opens, type `:wq` and Enter) |
 | App shows "Can't reach the backend" | The address it shows is where it looked. Check the backend is running with `--host 0.0.0.0` and both devices are on the same Wi-Fi |
-| Sports tab still says "Sample odds" after adding a key | Restart the backend, then check <http://localhost:8000/games/status> for the error (e.g. "HTTP 401 API key is not valid") |
+| No games in the Sports tab | Check <http://localhost:8000/games/status> for an error under `espn`, then restart the backend |
+| Player odds say they aren't turned on | Add `ODDS_API_KEY` to `backend/.env` (or the server's settings) and restart |
 | `ModuleNotFoundError: No module named 'dotenv'` | `pip install -r requirements.txt` again (a new package was added) |
 | A new database column doesn't appear | Existing database files keep their old tables. Delete `nsj_wager.db` and restart |
 | "Wrong username or password" for a test user | Password is `nsjwager123`. Still failing? Delete `nsj_wager.db` and restart the backend |

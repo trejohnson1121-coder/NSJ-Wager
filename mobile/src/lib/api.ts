@@ -60,7 +60,35 @@ export interface ApiGame {
   completed: boolean;
   home_score: number | null;
   away_score: number | null;
-  source: "live" | "sample";
+  state?: "pre" | "in" | "post"; // "in" = being played right now
+  status_detail?: string | null; // e.g. "9:53 - 4th"
+}
+
+export interface ApiPlayer {
+  id: string;
+  name: string;
+  position: string | null;
+  jersey: string | null;
+  headshot: string | null;
+  injury: string | null;
+  stats: string | null; // e.g. "24 PTS, 12 REB, 6 AST, 32 MIN", once the game starts
+}
+
+export interface TeamPlayers {
+  side: "away" | "home";
+  team: string;
+  players: ApiPlayer[];
+}
+
+/** A real sportsbook over/under on one player. American odds. */
+export interface PlayerProp {
+  id: string;
+  player: string;
+  stat: string;
+  line: number;
+  over_odds: number;
+  under_odds: number;
+  bookmaker: string;
 }
 
 export interface GroupBet {
@@ -172,10 +200,15 @@ export const api = {
   placeBet: (bet: Omit<Bet, "id" | "status">) => post<Bet>("/bets", bet),
   settleBet: (betId: number, status: "won" | "lost") => post<Bet>(`/bets/${betId}/settle`, { status }),
 
-  // Group bets
-  // Games: real ones from the odds feed, or samples until an API key is set
+  // Games: real ones only
   getGames: () => request<ApiGame[]>("/games"),
+  getLiveGames: () => request<ApiGame[]>("/games/live"),
+  getGame: (id: string) => request<ApiGame>(`/games/${encodeURIComponent(id)}`),
+  getPlayers: (id: string) => request<TeamPlayers[]>(`/games/${encodeURIComponent(id)}/players`),
+  getProps: (id: string) =>
+    request<{ props: PlayerProp[]; message: string | null }>(`/games/${encodeURIComponent(id)}/props`),
 
+  // Group bets
   getGroupBets: () => request<GroupBet[]>("/group-bets"),
   createGroupBet: (group: Omit<GroupBet, "id" | "members" | "total_amount" | "status">) =>
     post<GroupBet>("/group-bets", group),

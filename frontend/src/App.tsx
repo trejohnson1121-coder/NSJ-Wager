@@ -9,23 +9,12 @@ import {
 import MyBets from "./pages/MyBets";
 
 type Game = {
-  id: number;
+  id: string;
   league: string;
   awayTeam: string;
   homeTeam: string;
   awayOdds: number;
   homeOdds: number;
-};
-
-type PlayerProp = {
-  id: number;
-  league: string;
-  player: string;
-  team: string;
-  stat: string;
-  line: number;
-  overOdds: number;
-  underOdds: number;
 };
 
 // One pick on the bet slip. Named "Selection" so it doesn't clash with
@@ -38,100 +27,6 @@ type Selection = {
   sport: string; // e.g. "NBA"
   odds: number; // American odds, e.g. -140
 };
-
-const games: Game[] = [
-  {
-    id: 1,
-    league: "NBA",
-    homeTeam: "Los Angeles Lakers",
-    awayTeam: "Boston Celtics",
-    homeOdds: 120,
-    awayOdds: -140,
-  },
-  {
-    id: 2,
-    league: "NBA",
-    homeTeam: "Golden State Warriors",
-    awayTeam: "Miami Heat",
-    homeOdds: -110,
-    awayOdds: -110,
-  },
-  {
-    id: 3,
-    league: "NFL",
-    homeTeam: "Dallas Cowboys",
-    awayTeam: "Philadelphia Eagles",
-    homeOdds: 135,
-    awayOdds: -155,
-  },
-  {
-    id: 4,
-    league: "NFL",
-    homeTeam: "Kansas City Chiefs",
-    awayTeam: "Buffalo Bills",
-    homeOdds: -120,
-    awayOdds: 100,
-  },
-  {
-    id: 5,
-    league: "MLB",
-    homeTeam: "New York Yankees",
-    awayTeam: "Boston Red Sox",
-    homeOdds: -125,
-    awayOdds: 105,
-  },
-  {
-    id: 6,
-    league: "Soccer",
-    homeTeam: "Manchester City",
-    awayTeam: "Arsenal",
-    homeOdds: -110,
-    awayOdds: 275,
-  },
-];
-
-const playerProps: PlayerProp[] = [
-  {
-    id: 1,
-    league: "NBA",
-    player: "LeBron James",
-    team: "Los Angeles Lakers",
-    stat: "Points",
-    line: 25.5,
-    overOdds: -110,
-    underOdds: -110,
-  },
-  {
-    id: 2,
-    league: "NBA",
-    player: "Jayson Tatum",
-    team: "Boston Celtics",
-    stat: "Points",
-    line: 27.5,
-    overOdds: -115,
-    underOdds: -105,
-  },
-  {
-    id: 3,
-    league: "NBA",
-    player: "Stephen Curry",
-    team: "Golden State Warriors",
-    stat: "Three Pointers Made",
-    line: 3.5,
-    overOdds: -120,
-    underOdds: -100,
-  },
-  {
-    id: 4,
-    league: "NFL",
-    player: "Dak Prescott",
-    team: "Dallas Cowboys",
-    stat: "Passing Yards",
-    line: 275.5,
-    overOdds: -110,
-    underOdds: -110,
-  },
-];
 
 // There's no login yet, so the app acts as one of the test users from
 // backend/database.py: 1 = Joseph, 2 = Shamar, 3 = Navian.
@@ -170,11 +65,10 @@ function App() {
 
   const [page, setPage] = useState("home");
 
-  const [selectedSport, setSelectedSport] = useState("All");
+  // Real upcoming games from the backend.
+  const [games, setGames] = useState<Game[]>([]);
 
-  const [sportsTab, setSportsTab] = useState<"sports" | "players">(
-    "sports",
-  );
+  const [selectedSport, setSelectedSport] = useState("All");
 
   const balance = user?.balance ?? null;
   const balanceText = balance === null ? "—" : `$${balance.toFixed(2)}`;
@@ -206,6 +100,23 @@ function App() {
       setUser(account.user);
       setMyBets(account.bets);
     });
+
+    api.getGames().then(
+      (loaded) => {
+        if (cancelled) return;
+        setGames(
+          loaded.flatMap((g) =>
+            g.home_odds === null || g.away_odds === null
+              ? []
+              : [{
+                  id: g.id, league: g.league, awayTeam: g.away_team, homeTeam: g.home_team,
+                  awayOdds: g.away_odds, homeOdds: g.home_odds,
+                }],
+          ),
+        );
+      },
+      () => undefined, // loadAccount already reports a backend that's down
+    );
 
     return () => {
       cancelled = true;
@@ -392,27 +303,10 @@ function App() {
             <h2>Sports</h2>
 
             {/* Sports / Player Props Tabs */}
-            <div className="sports-tabs">
-              <button
-                className={sportsTab === "sports" ? "active-tab" : ""}
-                onClick={() => setSportsTab("sports")}
-              >
-                Sports
-              </button>
-
-              <button
-                className={sportsTab === "players" ? "active-tab" : ""}
-                onClick={() => setSportsTab("players")}
-              >
-                Player Props
-              </button>
-            </div>
-
             {/* Team Sports */}
-            {sportsTab === "sports" && (
               <>
                 <div className="sports-buttons">
-                  {["All", "NBA", "NFL", "MLB", "Soccer"].map((sport) => (
+                  {["All", "NBA", "NFL"].map((sport) => (
                     <button
                       key={sport}
                       className={
@@ -503,72 +397,6 @@ function App() {
                   )}
                 </div>
               </>
-            )}
-
-            {/* Player Props */}
-            {sportsTab === "players" && (
-              <div className="games">
-                {playerProps.map((prop) => (
-                  <div className="game-card" key={prop.id}>
-                    <p className="league">{prop.league}</p>
-
-                    <h3>
-                      {prop.player} — {prop.stat}
-                    </h3>
-
-                    <p>
-                      {prop.team} | Line: <strong>{prop.line}</strong>
-                    </p>
-
-                    <div className="odds">
-                      <button
-                        className={
-                          isSelected(`prop-${prop.id}-over`)
-                            ? "selected-odds"
-                            : ""
-                        }
-                        onClick={() =>
-                          addBet({
-                            id: `prop-${prop.id}-over`,
-                            marketId: `prop-${prop.id}`,
-                            label: `${prop.player} Over ${prop.line} ${prop.stat}`,
-                            game: `${prop.player} ${prop.stat}`,
-                            sport: prop.league,
-                            odds: prop.overOdds,
-                          })
-                        }
-                      >
-                        <span>Over {prop.line}</span>
-
-                        <strong>{formatAmerican(prop.overOdds)}</strong>
-                      </button>
-
-                      <button
-                        className={
-                          isSelected(`prop-${prop.id}-under`)
-                            ? "selected-odds"
-                            : ""
-                        }
-                        onClick={() =>
-                          addBet({
-                            id: `prop-${prop.id}-under`,
-                            marketId: `prop-${prop.id}`,
-                            label: `${prop.player} Under ${prop.line} ${prop.stat}`,
-                            game: `${prop.player} ${prop.stat}`,
-                            sport: prop.league,
-                            odds: prop.underOdds,
-                          })
-                        }
-                      >
-                        <span>Under {prop.line}</span>
-
-                        <strong>{formatAmerican(prop.underOdds)}</strong>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </section>
 
           {/* Bet Slip */}
