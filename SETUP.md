@@ -116,8 +116,13 @@ this feed, so if it ever changes, check `espn` in <http://localhost:8000/games/s
 4. <http://localhost:8000/games/status> shows recent calls, credits left and any error.
 
 **How credits are spent:** game odds use about 120 a month. Opening a game's player odds
-costs up to 3, then everyone shares the saved copy for 6 hours. `PROPS_DAILY_CREDITS=12`
-caps that at about 4 games a day, which keeps the month under 500. Raise it on a paid plan.
+costs up to 3, then everyone shares the saved copy for 6 hours. A daily limit
+of 12 (about 4 games) keeps the month under 500. Raise `PROPS_DAILY_CREDITS` on a paid plan.
+
+**If ESPN refuses the server** (a 403 in `/games/status`), games, odds and live games come
+from The Odds API instead, so the key is required. Live scores then update about every 30
+minutes, up to 8 calls a day; rosters and player stats are missing; and player odds drop to
+one new game a day.
 
 Betting closes when a game starts, and finished games get their final
 score. The code is in `backend/espn_feed.py`, `backend/odds_feed.py` and `backend/routers/games.py`; the table
@@ -129,7 +134,7 @@ is in `database.py`.
 cd ~/NSJ-Wager/backend
 source venv/bin/activate
 pip install pytest httpx         # first time only
-python -m pytest                 # should end with: 55 passed
+python -m pytest                 # should end with: 61 passed
 ```
 
 Run them before every push that touches `backend/`.

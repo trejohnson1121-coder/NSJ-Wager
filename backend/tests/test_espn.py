@@ -252,3 +252,82 @@ def test_databases_from_before_this_change_are_upgraded(db_path):
     db.init_db()
     with db.reading() as c:
         assert c.execute("SELECT espn_id, state FROM games").fetchone()["espn_id"] is None
+
+
+# ---------- When ESPN refuses us (it returned 403 to the live server) ----------
+
+class LiveOdds(FakeOdds):
+    """One NBA game that started an hour ago."""
+
+    def __init__(self):
+        super().__init__()
+        self.scores = [{"id": "on-now", "completed": False, "home_team": "Brooklyn Nets",
+                        "away_team": "New Orleans Pelicans", "scores": [
+                            {"name": "Brooklyn Nets", "score": "84"}, {"name": "New Orleans Pelicans", "score": "82"}]}]
+
+    def __call__(self, path, params):
+        if path == "/sports/basketball_nba/odds/":
+            self.calls.append(path)
+            return [{"id": "on-now", "commence_time": at(-1), "home_team": "Brooklyn Nets",
+                     "away_team": "New Orleans Pelicans", "bookmakers": [{"title": "FanDuel", "markets": [
+                         {"key": "h2h", "outcomes": [{"name": "Brooklyn Nets", "price": -120},
+                                                     {"name": "New Orleans Pelicans", "price": 100}]}]}]}], 400
+        if path.endswith("/scores/"):
+            self.calls.append(path)
+            return (self.scores if "nba" in path else []), 400
+        return super().__call__(path, params)
+
+
+@pytest.fixture
+def blocked(espn, monkeypatch):
+    espn.fail = True
+    fake = LiveOdds()
+    monkeypatch.setenv("ODDS_API_KEY", "test-key")
+    monkeypatch.setattr(odds_feed, "fetch_json", fake)
+    return fake
+
+
+def rewind_scores(minutes):
+    """Pretends the last scores call was longer ago."""
+    old = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    with db.writing() as conn:
+        conn.execute("UPDATE feed_runs SET fetched_at = ? WHERE kind = 'scores'", (old,))
+        conn.execute("UPDATE games SET scores_updated_at = ?", (old,))
+
+
+def test_live_scores_without_espn(client, blocked):
+    game = client.get("/games/live").json()[0]
+    assert (game["state"], game["away_score"], game["home_score"]) == ("in", 82, 84)
+    assert game["scores_updated_at"] and client.get("/games").json() == []
+
+
+def test_live_game_with_no_score_yet_does_not_invent_one(client, blocked):
+    blocked.scores[0]["scores"] = None
+    game = client.get("/games/live").json()[0]
+    assert (game["state"], game["away_score"], game["home_score"]) == ("in", None, None)
+
+
+def test_game_missing_from_the_live_feed_is_over(client, blocked):
+    client.get("/games/live")
+    blocked.scores = []
+    rewind_scores(31)
+    assert client.get("/games/live").json() == []
+
+
+def test_live_scores_are_limited(client, blocked, monkeypatch):
+    client.get("/games/live")
+    client.get("/games/live")
+    assert sum("scores" in c for c in blocked.calls) == 1  # not again for 30 minutes
+    monkeypatch.setenv("SCORES_DAILY_CREDITS", "0")
+    rewind_scores(31)
+    client.get("/games/live")
+    assert sum("scores" in c for c in blocked.calls) == 1
+
+
+def test_player_odds_limit_shrinks_while_espn_is_down(client, blocked):
+    client.get("/games")
+    assert client.get("/games/status").json()["player_odds_daily_limit"] == 4
+
+
+def test_we_say_who_we_are():
+    assert "NSJ-Wager" in espn_feed.USER_AGENT and "Mozilla" not in espn_feed.USER_AGENT

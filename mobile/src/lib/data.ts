@@ -16,6 +16,7 @@ export type Game = {
   statusDetail: string | null; // e.g. "9:53 - 4th"
   awayScore: number | null;
   homeScore: number | null;
+  scoreTime: string | null; // when the score was last updated
 };
 
 /** An upcoming game with odds on both teams, so it can be bet on. */
@@ -36,6 +37,7 @@ export function toGame(g: ApiGame): Game {
     statusDetail: g.status_detail ?? null,
     awayScore: g.away_score,
     homeScore: g.home_score,
+    scoreTime: g.scores_updated_at ?? null,
   };
 }
 
