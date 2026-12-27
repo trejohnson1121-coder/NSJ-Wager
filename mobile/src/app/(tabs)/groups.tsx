@@ -5,19 +5,20 @@ import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Button, Card, OddsButton, Screen, Title, styles as ui } from "@/components/ui";
-import type { GroupBet } from "@/lib/api";
+import type { GroupBet, Pick as PickRef } from "@/lib/api";
 import { useApp, type NewGroupBet } from "@/lib/AppContext";
 import { formatStart, type BettableGame } from "@/lib/data";
 import { americanToDecimal, decimalToAmerican, formatAmerican, money } from "@/lib/odds";
 import { colors } from "@/theme";
 
 /** The side picked in the Create form. */
-type Pick = { id: string; game: string; sport: string; team: string; odds: number };
+type Pick = { id: string; game: string; sport: string; team: string; odds: number; ref: PickRef };
 
 const STATUS_COLORS = {
   pending: { bg: colors.primaryLight, fg: colors.primaryDark },
   won: { bg: colors.greenBg, fg: colors.green },
   lost: { bg: colors.redBg, fg: colors.accentDark },
+  push: { bg: colors.primaryLight, fg: colors.primaryDark },
 };
 
 export default function GroupsScreen() {
@@ -113,12 +114,14 @@ function GroupCard({
   onSettle: (status: "won" | "lost") => void;
 }) {
   const status = STATUS_COLORS[g.status];
-  const share = g.buy_in * g.odds; // what each member gets back if it wins
+  const share = g.status === "push" ? g.buy_in : g.buy_in * g.odds; // what each member gets back if it wins
   return (
     <Card>
       <View style={styles.header}>
         <Text style={ui.label}>Group · {g.sport}</Text>
-        <Text style={[styles.status, { backgroundColor: status.bg, color: status.fg }]}>{g.status}</Text>
+        <Text style={[styles.status, { backgroundColor: status.bg, color: status.fg }]}>
+          {g.status === "push" ? "refunded" : g.status}
+        </Text>
       </View>
 
       <Text style={styles.name}>{g.name}</Text>
@@ -156,7 +159,7 @@ function GroupCard({
         </View>
       )}
 
-      {/* No real game results yet, so these test what happens when a group bet settles.
+      {/* Real group bets settle themselves when the game ends. These test it without waiting.
           Only shown while developing (__DEV__): on the live site settling is admin-only. */}
       {__DEV__ && g.status === "pending" && (
         <View style={styles.demo}>
@@ -193,7 +196,7 @@ function CreateForm({
     setError(null);
     onCreate({
       name: name.trim(), game: pick.game, sport: pick.sport, pick: pick.team,
-      americanOdds: pick.odds, buyIn: Number(amount.toFixed(2)),
+      americanOdds: pick.odds, buyIn: Number(amount.toFixed(2)), ref: pick.ref,
     });
   };
 
@@ -234,7 +237,7 @@ function CreateForm({
                     odds={odds}
                     selected={pick?.id === id}
                     onPress={() => {
-                      setPick({ id, game: gameName, sport: g.league, team, odds });
+                      setPick({ id, game: gameName, sport: g.league, team, odds, ref: { game_id: g.id, market: "moneyline", side } });
                       setError(null);
                     }}
                   />

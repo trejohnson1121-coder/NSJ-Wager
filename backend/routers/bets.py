@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 import database as db
+import settlement
 from admin import require_admin
 from auth import current_user_id, must_be
 from models import Bet, BetCreate, SettleBet
@@ -12,7 +13,7 @@ def to_bet(row) -> Bet:
     return Bet(
         id=row["id"], user_id=row["user_id"], game=row["game"], sport=row["sport"],
         pick=row["pick"], amount=db.to_dollars(row["amount_cents"]), odds=row["odds"],
-        status=row["status"],
+        status=settlement.shown_status(row),
     )
 
 
@@ -38,7 +39,10 @@ def get_bet(bet_id: int):
 
 @router.post("", response_model=Bet, status_code=201)
 def place_bet(data: BetCreate, me: int = Depends(current_user_id)):
-    """Log-in required. Saves the bet and takes the stake out of the balance, as one all-or-nothing step."""
+    """
+    Log-in required. Saves the bet and takes the stake out of the balance, as one all-or-nothing step.
+    With `picks`, the server uses its own odds and the bet settles itself when the games are final.
+    """
     must_be(data.user_id, me)
     stake = db.to_cents(data.amount)
     with db.writing() as conn:
@@ -46,13 +50,15 @@ def place_bet(data: BetCreate, me: int = Depends(current_user_id)):
             raise HTTPException(404, "User not found")
         if db.balance_cents(conn, data.user_id) < stake:
             raise HTTPException(400, "Not enough balance")
+        real = settlement.check_picks(conn, data.picks, data.odds) if data.picks else {**data.model_dump(), "legs": []}
         cur = conn.execute(
             "INSERT INTO bets (user_id, game, sport, pick, amount_cents, odds, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (data.user_id, data.game, data.sport, data.pick, stake, data.odds, db.now()),
+            (data.user_id, real["game"], real["sport"], real["pick"], stake, real["odds"], db.now()),
         )
         bet_id = cur.lastrowid
-        db.record(conn, data.user_id, "bet_stake", -stake, bet_id=bet_id, note=data.pick)
+        settlement.save_legs(conn, real["legs"], bet_id=bet_id)
+        db.record(conn, data.user_id, "bet_stake", -stake, bet_id=bet_id, note=real["pick"])
         row = conn.execute("SELECT * FROM bets WHERE id = ?", (bet_id,)).fetchone()
     return to_bet(row)
 
@@ -66,12 +72,6 @@ def settle_bet(bet_id: int, data: SettleBet):
             raise HTTPException(404, "Bet not found")
         if bet["status"] != "pending":
             raise HTTPException(400, "Bet already settled")
-        conn.execute(
-            "UPDATE bets SET status = ?, settled_at = ? WHERE id = ?",
-            (data.status, db.now(), bet_id),
-        )
-        if data.status == "won":
-            payout = round(bet["amount_cents"] * bet["odds"])
-            db.record(conn, bet["user_id"], "bet_payout", payout, bet_id=bet_id, note=bet["pick"])
+        settlement.pay_bet(conn, bet, data.status)
         row = conn.execute("SELECT * FROM bets WHERE id = ?", (bet_id,)).fetchone()
     return to_bet(row)

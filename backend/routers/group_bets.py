@@ -5,6 +5,7 @@ If it wins, every member gets buy-in x odds back. Every dollar is a ledger row.
 from fastapi import APIRouter, Depends, HTTPException
 
 import database as db
+import settlement
 from admin import require_admin
 from auth import current_user_id, must_be
 from models import GroupBet, GroupBetCreate, JoinGroupBet, SettleBet
@@ -27,7 +28,7 @@ def load_group(conn, group_id: int) -> GroupBet:
         id=row["id"], name=row["name"], creator_id=row["creator_id"], game=row["game"],
         sport=row["sport"], pick=row["pick"], odds=row["odds"],
         buy_in=db.to_dollars(row["buy_in_cents"]), members=members,
-        total_amount=db.to_dollars(row["buy_in_cents"] * len(members)), status=row["status"],
+        total_amount=db.to_dollars(row["buy_in_cents"] * len(members)), status=settlement.shown_status(row),
     )
 
 
@@ -64,12 +65,14 @@ def create_group_bet(data: GroupBetCreate, me: int = Depends(current_user_id)):
     with db.writing() as conn:
         if not conn.execute("SELECT 1 FROM users WHERE id = ?", (data.creator_id,)).fetchone():
             raise HTTPException(404, "User not found")
+        real = settlement.check_picks(conn, data.picks, data.odds) if data.picks else {**data.model_dump(), "legs": []}
         cur = conn.execute(
             "INSERT INTO group_bets (name, creator_id, game, sport, pick, odds, buy_in_cents, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (data.name, data.creator_id, data.game, data.sport, data.pick, data.odds, buy_in, db.now()),
+            (data.name, data.creator_id, real["game"], real["sport"], real["pick"], real["odds"], buy_in, db.now()),
         )
         group_id = cur.lastrowid
+        settlement.save_legs(conn, real["legs"], group_bet_id=group_id)
         add_member(conn, group_id, data.creator_id, buy_in)
         return load_group(conn, group_id)
 
@@ -84,6 +87,8 @@ def join_group_bet(group_id: int, data: JoinGroupBet, me: int = Depends(current_
             raise HTTPException(400, "Group bet already settled")
         if data.user_id in group.members:
             raise HTTPException(409, "Already a member")
+        if settlement.group_is_closed(conn, group_id):
+            raise HTTPException(400, "This game has started, so joining is closed")
         add_member(conn, group_id, data.user_id, db.to_cents(group.buy_in))
         return load_group(conn, group_id)
 
@@ -95,12 +100,6 @@ def settle_group_bet(group_id: int, data: SettleBet):
         group = load_group(conn, group_id)
         if group.status != "pending":
             raise HTTPException(400, "Group bet already settled")
-        conn.execute(
-            "UPDATE group_bets SET status = ?, settled_at = ? WHERE id = ?",
-            (data.status, db.now(), group_id),
-        )
-        if data.status == "won":
-            share = round(db.to_cents(group.buy_in) * group.odds)
-            for member in group.members:
-                db.record(conn, member, "group_payout", share, group_bet_id=group_id, note=group.name)
+        row = conn.execute("SELECT * FROM group_bets WHERE id = ?", (group_id,)).fetchone()
+        settlement.pay_group(conn, row, data.status)
         return load_group(conn, group_id)

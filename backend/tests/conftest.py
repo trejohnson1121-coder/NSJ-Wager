@@ -6,6 +6,7 @@ import pytest
 # Tests must never use a real API key from backend/.env, so they never spend
 # Odds API credits. (load_dotenv doesn't override a variable that's already set.)
 os.environ["ODDS_API_KEY"] = ""
+os.environ["AUTO_SETTLE"] = "false"  # tests call settlement.check_once() themselves
 
 # Let tests import main, database, routers from the backend folder.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 import database as db
 import espn_feed
 import odds_feed
+import settlement
 from admin import require_admin
 from auth import current_user_id
 from models import Game, PlayerProps, TeamPlayers
@@ -52,6 +53,7 @@ def list_games(league: str | None = None, include_started: bool = False):
     """
     espn_feed.refresh()
     odds_feed.refresh()
+    settlement.settle_finished()
     sql = "SELECT * FROM games WHERE home_odds IS NOT NULL AND away_odds IS NOT NULL"
     args: list = []
     if league:
@@ -71,6 +73,7 @@ def live_games():
     """Games being played right now, with the score and clock. Betting on them is closed."""
     espn_feed.refresh()
     odds_feed.refresh()  # scores the games ESPN isn't covering
+    settlement.settle_finished()
     with db.reading() as conn:
         rows = conn.execute(
             "SELECT * FROM games WHERE commence_time > ? AND commence_time <= ? ORDER BY commence_time, id",

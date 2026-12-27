@@ -26,6 +26,7 @@ export function GameOdds({ game }: { game: BettableGame }) {
               onPress={() =>
                 toggleSelection({
                   id, marketId, gameId: game.id, label: team, game: gameName(game), sport: game.league, odds,
+                  ref: { game_id: game.id, market: "moneyline", side },
                 })
               }
             />
